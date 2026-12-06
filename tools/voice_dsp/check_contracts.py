@@ -27,7 +27,7 @@ DF = "third_party/deep_filter"
 
 # `// ROOSTER` markers must never go down: a merge that loses one loses a
 # change. Raise these when you add markers.
-MARKER_FLOOR = {LK: 70, FW: 31, DF: 13}
+MARKER_FLOOR = {LK: 70, FW: 31, DF: 15}
 
 # Local changes noise suppression depends on, each as (file, pattern, why).
 MUST_CONTAIN = [

@@ -211,6 +211,15 @@ abstract class AudioProcessingManager {
         "busy for it); knocks and claps get through until it is back");
   }
 
+  /// Clears per-session log latches when a DSP instance is torn down.
+  @protected
+  void resetReportTracking() {
+    _recoveryLogged = false;
+    _modelSeen = false;
+    _modelOffSince = null;
+    _modelOffLogged = false;
+  }
+
   void publishReport(AudioDspReport report) {
     if (report.recovered && !_recoveryLogged) {
       _recoveryLogged = true;
@@ -230,9 +239,9 @@ abstract class AudioProcessingManager {
         if (report.gateOpen) _gateOpenAt = now;
         _watchModel(report, now);
       } else {
-        _modelSeen = false;
+        // Restart the grace period across a capture reset without forgetting
+        // that the model had been running before it.
         _modelOffSince = null;
-        _modelOffLogged = false;
       }
     }
 

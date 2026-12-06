@@ -49,15 +49,24 @@ pub extern "C" fn rooster_dsp_create(params: *const Params) -> *mut Dsp {
     Box::into_raw(dsp)
 }
 
-/// Hands noise suppression to RNNoise alone for the rest of this handle's
-/// life (`Dsp::disable_deep_filter`). For callers that find DeepFilterNet
-/// too slow. Any thread.
+/// Hands noise suppression to RNNoise alone (`Dsp::disable_deep_filter`).
+/// For callers that find DeepFilterNet too slow. Any thread.
 #[no_mangle]
 pub extern "C" fn rooster_dsp_disable_deep_filter(h: *mut Dsp) {
     if h.is_null() {
         return;
     }
     unsafe { &*h }.disable_deep_filter();
+}
+
+/// Allows DeepFilterNet to suppress again after
+/// `rooster_dsp_disable_deep_filter` (`Dsp::enable_deep_filter`). Any thread.
+#[no_mangle]
+pub extern "C" fn rooster_dsp_enable_deep_filter(h: *mut Dsp) {
+    if h.is_null() {
+        return;
+    }
+    unsafe { &*h }.enable_deep_filter();
 }
 
 #[no_mangle]

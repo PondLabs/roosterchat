@@ -16,7 +16,7 @@
 //   {type: "params", params}
 // To the page: {type: "ready"}, {type: "report", report},
 // {type: "error", message}, {type: "probe", ok, reason},
-// {type: "deepFilterOff", averageMs}.
+// {type: "deepFilterOff", averageMs, benchSeconds}, {type: "deepFilterOn"}.
 //
 // On port, from the worklet: {buf, far}, buf an ArrayBuffer of 2 * BLOCK
 // floats (the microphone, then the far end), far whether the far end was
@@ -30,19 +30,20 @@ const REPORT_SIZE = 32;
 const BLOCK = 480;
 const I16_SCALE = 32768;
 const REPORT_EVERY_BLOCKS = 10; // 100 ms
-// DeepFilterNet gives way to RNNoise when a block takes longer than this on
-// average (RNNoise takes a tenth of it). A block has 10 ms before the next
-// one arrives; the worklet plays late blocks late, so a slow one costs a
-// little delay, but a worker that is slow on average falls further and
-// further behind. About 4 ms on a 2017 laptop, 6.5 ms with two more
-// browsers busy on it.
+// DeepFilterNet gives way to RNNoise for a while when most blocks in a 1 s
+// window take longer than this (RNNoise takes a tenth of it). A block has
+// 10 ms before the next one arrives; the worklet plays late blocks late, so
+// a slow one costs a little delay, but a worker that stays slow falls
+// further behind. Matches native dfn::CostMeter: sits out 5 s, doubling up
+// to 30 s, and comes back automatically (or right away when toggled off/on).
 const BUDGET_MS = 8;
-// Blocks the average spans, about 2.5 s: a moment's contention for the CPU
-// does not cost the call its suppressor.
-const AVERAGE_BLOCKS = 256;
-// Blocks timed before the average is judged: the first ones compile and
+const COST_WINDOW_BLOCKS = 100;
+// Blocks timed before the guard starts judging: the first ones compile and
 // allocate.
 const SETTLE_BLOCKS = 100;
+const BENCH_BLOCKS = 500;
+const BENCH_BLOCKS_MAX = 3000;
+const BENCH_FORGIVEN_WINDOWS = 15;
 
 // Every export this worker calls. tools/voice_dsp/check_contracts.py keeps
 // the list in step with the calls below and with ffi.rs.
@@ -56,6 +57,7 @@ const EXPORTS = [
   "rooster_dsp_process_block",
   "rooster_dsp_feed_render",
   "rooster_dsp_disable_deep_filter",
+  "rooster_dsp_enable_deep_filter",
   "rooster_dsp_alloc_f32",
   "rooster_dsp_params_alloc",
   "rooster_dsp_report_alloc",
@@ -82,8 +84,30 @@ let paramsPtr = 0;
 let reportPtr = 0;
 let params = {};
 let blocks = 0;
-let averageMs = 0;
 let deepFilterOn = true;
+let windowBlocks = 0;
+let windowSumMs = 0;
+let slowBlocks = 0;
+let benchBlocks = 0;
+let nextBenchBlocks = BENCH_BLOCKS;
+let goodWindows = 0;
+let wasSuppressing = false;
+
+function resetCostGuard() {
+  windowBlocks = 0;
+  windowSumMs = 0;
+  slowBlocks = 0;
+  benchBlocks = 0;
+  nextBenchBlocks = BENCH_BLOCKS;
+  goodWindows = 0;
+  if (!deepFilterOn) {
+    deepFilterOn = true;
+    if (ex && handle) {
+      ex.rooster_dsp_enable_deep_filter(handle);
+    }
+    self.postMessage({ type: "deepFilterOn" });
+  }
+}
 
 function fail(message) {
   self.postMessage({ type: "error", message: String(message) });
@@ -166,11 +190,47 @@ function processBlock(port, msg) {
   port.postMessage({ buf }, [buf]);
 
   blocks++;
-  averageMs += (took - averageMs) / Math.min(blocks, AVERAGE_BLOCKS);
-  if (deepFilterOn && blocks >= SETTLE_BLOCKS && averageMs > BUDGET_MS) {
-    deepFilterOn = false;
-    ex.rooster_dsp_disable_deep_filter(handle);
-    self.postMessage({ type: "deepFilterOff", averageMs: averageMs });
+  if (params.noiseSuppression) {
+    if (!deepFilterOn) {
+      benchBlocks = Math.max(0, benchBlocks - 1);
+      if (benchBlocks === 0) {
+        deepFilterOn = true;
+        windowBlocks = 0;
+        windowSumMs = 0;
+        slowBlocks = 0;
+        ex.rooster_dsp_enable_deep_filter(handle);
+        self.postMessage({ type: "deepFilterOn" });
+      }
+    } else if (blocks > SETTLE_BLOCKS) {
+      windowBlocks++;
+      windowSumMs += took;
+      if (took > BUDGET_MS) slowBlocks++;
+      if (windowBlocks >= COST_WINDOW_BLOCKS) {
+        const avg = windowSumMs / windowBlocks;
+        const tooSlow = slowBlocks * 2 > windowBlocks;
+        windowBlocks = 0;
+        windowSumMs = 0;
+        slowBlocks = 0;
+        if (tooSlow) {
+          benchBlocks = nextBenchBlocks;
+          nextBenchBlocks = Math.min(nextBenchBlocks * 2, BENCH_BLOCKS_MAX);
+          goodWindows = 0;
+          deepFilterOn = false;
+          ex.rooster_dsp_disable_deep_filter(handle);
+          self.postMessage({
+            type: "deepFilterOff",
+            averageMs: avg,
+            benchSeconds: benchBlocks / 100,
+          });
+        } else {
+          goodWindows++;
+          if (goodWindows >= BENCH_FORGIVEN_WINDOWS) {
+            goodWindows = 0;
+            nextBenchBlocks = Math.max(BENCH_BLOCKS, Math.floor(nextBenchBlocks / 2));
+          }
+        }
+      }
+    }
   }
   if (blocks % REPORT_EVERY_BLOCKS === 0) postReport();
 }
@@ -181,6 +241,7 @@ async function init(msg) {
   const why = incompatible(exports);
   if (why) throw new Error(why);
   params = msg.params || {};
+  wasSuppressing = !!params.noiseSuppression;
   paramsPtr = exports.rooster_dsp_params_alloc();
   reportPtr = exports.rooster_dsp_report_alloc();
   micPtr = exports.rooster_dsp_alloc_f32(BLOCK);
@@ -209,6 +270,11 @@ self.onmessage = (e) => {
       .catch((err) => self.postMessage({ type: "probe", ok: false, reason: String((err && err.message) || err) }));
   } else if (msg.type === "params") {
     params = msg.params || {};
+    const nowSuppressing = !!params.noiseSuppression;
+    if (nowSuppressing && !wasSuppressing) {
+      resetCostGuard();
+    }
+    wasSuppressing = nowSuppressing;
     applyParams();
   }
 };

@@ -122,10 +122,24 @@ pub const REPORT_FLAG_RECOVERED: u32 = 1 << 7;
 /// until the user rejoined it.
 pub const INPUT_LIMIT: f32 = 4.0 * 32768.0;
 
-/// Rebuilds after which DeepFilterNet is given up on, and after which noise
-/// suppression is (the gate still runs, on levels).
+/// Rebuilds in a burst after which DeepFilterNet is given up on, and after
+/// which noise suppression is (the gate still runs, on levels).
 const RECOVERIES_BEFORE_NO_MODEL: u32 = 3;
 const RECOVERIES_BEFORE_NO_SUPPRESSION: u32 = 10;
+/// Healthy blocks in a row (30 s) after which earlier recoveries are
+/// forgiven, so isolated glitches across a long call never permanently kill
+/// DeepFilterNet.
+const RECOVERY_FORGIVEN_BLOCKS: u32 = 3_000;
+
+enum DeepFilterStep {
+    /// `scratch_out` holds DeepFilterNet's output.
+    Used,
+    /// DeepFilterNet did not output this block (loading, warming up, benched
+    /// or disabled): RNNoise suppresses instead.
+    Skipped,
+    /// Inference returned an error: rebuild via `recover()`.
+    Failed,
+}
 
 /// `x` as a sample the DSP can take: finite and within `limit`.
 #[inline]
@@ -464,8 +478,16 @@ pub struct Dsp {
     deep_filter_warmup: u32,
     /// Noise suppression was on for the last block.
     suppressing: bool,
-    /// Suppression kept producing NaN however often it was rebuilt: off for
-    /// the rest of this DSP's life (`recover`).
+    /// Whether `shared.deep_filter_allowed` was on during the last block
+    /// DeepFilterNet was eligible to run, so re-enabling warms up first.
+    deep_filter_was_allowed: bool,
+    /// Recoveries in the current burst; cleared after
+    /// `RECOVERY_FORGIVEN_BLOCKS` clean blocks.
+    recent_recoveries: u32,
+    /// Consecutive clean blocks since the last recovery.
+    healthy_blocks: u32,
+    /// Suppression kept producing NaN however often it was rebuilt: off until
+    /// toggled back on (`recover`).
     suppression_broken: bool,
     /// How long the model takes per block, to give way to RNNoise while
     /// the machine is too busy for it (`watch_deep_filter_cost`).
@@ -523,7 +545,10 @@ impl Dsp {
             recent_snr_db: [f32::NEG_INFINITY; 4],
             pending_model,
             deep_filter_warmup: 0,
-            suppressing: true,
+            suppressing: params.noise_suppression != 0,
+            deep_filter_was_allowed: true,
+            recent_recoveries: 0,
+            healthy_blocks: 0,
             suppression_broken: false,
             #[cfg(not(target_arch = "wasm32"))]
             deep_filter_cost: None,
@@ -582,14 +607,16 @@ impl Dsp {
     /// audio thread otherwise never does, and only happens then. The model
     /// is built again the way it first was; RNNoise suppresses meanwhile.
     fn recover(&mut self) {
-        let recoveries = self.shared.recoveries.fetch_add(1, Ordering::Relaxed) + 1;
+        self.shared.recoveries.fetch_add(1, Ordering::Relaxed);
+        self.recent_recoveries = self.recent_recoveries.saturating_add(1);
+        self.healthy_blocks = 0;
         // A stage that keeps producing NaN would have everything rebuilt
-        // every block. The model goes for good after a few rebuilds, and
-        // after more RNNoise too: the gate alone keeps the voice going.
-        if recoveries >= RECOVERIES_BEFORE_NO_MODEL {
+        // every block. The model goes after a burst of rebuilds, and after
+        // more RNNoise too: the gate alone keeps the voice going.
+        if self.recent_recoveries >= RECOVERIES_BEFORE_NO_MODEL {
             self.disable_deep_filter();
         }
-        if recoveries >= RECOVERIES_BEFORE_NO_SUPPRESSION {
+        if self.recent_recoveries >= RECOVERIES_BEFORE_NO_SUPPRESSION {
             self.suppression_broken = true;
         }
         self.denoise = DenoiseState::new();
@@ -686,10 +713,17 @@ impl Dsp {
         self.deep_filter_cost = Some(dfn::CostMeter::new());
     }
 
-    /// Hands noise suppression to RNNoise alone for good, for a caller that
-    /// finds the model too slow (the browser worker times it). Any thread.
+    /// Hands noise suppression to RNNoise alone, for a caller that finds the
+    /// model too slow (the browser worker times it). Any thread.
     pub fn disable_deep_filter(&self) {
         self.shared.deep_filter_allowed.store(0, Ordering::Relaxed);
+    }
+
+    /// Allows DeepFilterNet to suppress again after `disable_deep_filter`.
+    /// The audio thread warms it up beside RNNoise before its output is heard.
+    /// Any thread.
+    pub fn enable_deep_filter(&self) {
+        self.shared.deep_filter_allowed.store(1, Ordering::Relaxed);
     }
 
     /// Picks up a model that finished loading in the background. Never
@@ -710,11 +744,15 @@ impl Dsp {
     }
 
     /// DeepFilterNet on `scratch_in`, into `scratch_out` once warmed up (or
-    /// `scratch_vad` while warming up). Whether `scratch_out` holds its
-    /// output.
-    fn run_deep_filter(&mut self) -> bool {
+    /// `scratch_vad` while warming up).
+    fn run_deep_filter(&mut self) -> DeepFilterStep {
         if self.shared.deep_filter_allowed.load(Ordering::Relaxed) == 0 {
-            return false;
+            self.deep_filter_was_allowed = false;
+            return DeepFilterStep::Skipped;
+        }
+        if !self.deep_filter_was_allowed {
+            self.deep_filter_was_allowed = true;
+            self.deep_filter_warmup = dfn::WARMUP_BLOCKS;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(cost) = self.deep_filter_cost.as_mut() {
@@ -724,12 +762,14 @@ impl Dsp {
                 if cost.sit_out() {
                     self.deep_filter_warmup = dfn::WARMUP_BLOCKS;
                 }
-                return false;
+                return DeepFilterStep::Skipped;
             }
         }
-        let Some(model) = self.deep_filter.as_mut() else { return false };
+        let Some(model) = self.deep_filter.as_mut() else {
+            return DeepFilterStep::Skipped;
+        };
         #[cfg(not(target_arch = "wasm32"))]
-        let started = std::time::Instant::now();
+        let started = dfn::BlockTimer::start();
         let warming = self.deep_filter_warmup > 0;
         let out = if warming { &mut self.scratch_vad } else { &mut self.scratch_out };
         let snr_db = model.process(&self.scratch_in, out);
@@ -741,14 +781,13 @@ impl Dsp {
             cost.add(started.elapsed());
         }
         if !ok {
-            self.disable_deep_filter();
-            return false;
+            return DeepFilterStep::Failed;
         }
         if warming {
             self.deep_filter_warmup -= 1;
-            return false;
+            return DeepFilterStep::Skipped;
         }
-        true
+        DeepFilterStep::Used
     }
 
     /// The model's speech-to-noise estimate of the last block, in dB; `None`
@@ -786,6 +825,11 @@ impl Dsp {
         if self.shared.frames.load(Ordering::Relaxed) > 0 {
             self.deep_filter_warmup = dfn::WARMUP_BLOCKS;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(cost) = self.deep_filter_cost.as_mut() {
+            cost.reset();
+        }
+        self.recent_snr_db = [f32::NEG_INFINITY; 4];
         self.capture_rate = sample_rate;
         self.shared.sample_rate.store(sample_rate as u32, Ordering::Relaxed);
         if sample_rate != NATIVE_RATE && SUPPORTED_RATES.contains(&sample_rate) {
@@ -933,7 +977,26 @@ impl Dsp {
         let mut poisoned = false;
         self.collect_model();
         if p.noise_suppression != 0 && !self.suppressing {
+            // Toggling noise suppression off and back on gives DeepFilterNet
+            // a clean start instead of leaving it benched or disabled until
+            // the user leaves and rejoins the call.
             self.deep_filter_warmup = dfn::WARMUP_BLOCKS;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(cost) = self.deep_filter_cost.as_mut() {
+                cost.reset();
+            }
+            self.recent_recoveries = 0;
+            self.healthy_blocks = 0;
+            self.suppression_broken = false;
+            if self.model_load != ModelLoad::Never {
+                self.shared.deep_filter_allowed.store(1, Ordering::Relaxed);
+                self.deep_filter_was_allowed = true;
+                if self.deep_filter.is_none() && self.pending_model.is_none() {
+                    let (model, pending) = load_model(self.model_load);
+                    self.deep_filter = model;
+                    self.pending_model = pending;
+                }
+            }
         }
         self.suppressing = p.noise_suppression != 0;
         let (vad, have_vad) = if p.noise_suppression != 0 && !self.suppression_broken {
@@ -945,22 +1008,28 @@ impl Dsp {
             } else {
                 None
             };
-            let v = if self.run_deep_filter() {
-                flags |= REPORT_FLAG_DEEP_FILTER;
-                self.highpass.process(&mut self.scratch_out);
-                // RNNoise must never see what is not a number: its FFT
-                // assumes it never does (undefined behaviour, an abort in
-                // debug builds).
-                if !self.scratch_out.iter().all(|x| x.is_finite()) {
-                    self.scratch_out.fill(0.0);
-                    poisoned = true;
+            let v = match self.run_deep_filter() {
+                DeepFilterStep::Used => {
+                    flags |= REPORT_FLAG_DEEP_FILTER;
+                    self.highpass.process(&mut self.scratch_out);
+                    // RNNoise must never see what is not a number: its FFT
+                    // assumes it never does (undefined behaviour, an abort in
+                    // debug builds).
+                    if !self.scratch_out.iter().all(|x| x.is_finite()) {
+                        self.scratch_out.fill(0.0);
+                        poisoned = true;
+                    }
+                    let clean = self.denoise.process_frame(&mut self.scratch_vad, &self.scratch_out);
+                    self.gate_vad(clean, raw_vad)
                 }
-                let clean = self.denoise.process_frame(&mut self.scratch_vad, &self.scratch_out);
-                self.gate_vad(clean, raw_vad)
-            } else {
-                let v = self.denoise.process_frame(&mut self.scratch_out, &self.scratch_in);
-                self.highpass.process(&mut self.scratch_out);
-                v
+                step => {
+                    if matches!(step, DeepFilterStep::Failed) {
+                        poisoned = true;
+                    }
+                    let v = self.denoise.process_frame(&mut self.scratch_out, &self.scratch_in);
+                    self.highpass.process(&mut self.scratch_out);
+                    v
+                }
             };
             (v, true)
         } else {
@@ -995,6 +1064,12 @@ impl Dsp {
         if poisoned || !self.scratch_out.iter().all(|x| x.is_finite()) || !gain_db.is_finite() {
             self.scratch_out.fill(0.0);
             self.recover();
+        } else if self.recent_recoveries > 0 {
+            self.healthy_blocks += 1;
+            if self.healthy_blocks >= RECOVERY_FORGIVEN_BLOCKS {
+                self.recent_recoveries = 0;
+                self.healthy_blocks = 0;
+            }
         }
         if self.recoveries() > 0 {
             flags |= REPORT_FLAG_RECOVERED;
@@ -1463,6 +1538,179 @@ mod tests {
         // bench it again before this looks.
         suppressed_db(&mut dsp, NATIVE_RATE, dfn::WARMUP_BLOCKS as usize + 10, 43);
         assert_ne!(dsp.report().flags & REPORT_FLAG_DEEP_FILTER, 0, "the model is not heard");
+    }
+
+    #[test]
+    fn toggling_noise_suppression_off_and_on_unbenches_the_model() {
+        let mut dsp = Dsp::new(Params { gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        let mut meter = dfn::CostMeter::new();
+        for _ in 0..10 {
+            for _ in 0..100 {
+                meter.add(std::time::Duration::from_millis(20));
+            }
+            while !meter.sit_out() {}
+        }
+        // Now benched for the maximum duration.
+        for _ in 0..100 {
+            meter.add(std::time::Duration::from_millis(20));
+        }
+        dsp.deep_filter_cost = Some(meter);
+        assert!(!dsp.has_deep_filter());
+
+        // Toggle off for one block, then back on: the bench must clear immediately.
+        let mut block = coloured_noise(FRAME_SIZE, 300.0, 61);
+        dsp.set_params(&Params { noise_suppression: 0, gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        dsp.process_block(&mut block);
+        dsp.set_params(&Params { noise_suppression: 1, gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        dsp.process_block(&mut block);
+        assert!(dsp.has_deep_filter(), "toggling off and on left the model benched");
+
+        // After warmup, DeepFilterNet must be actively suppressing.
+        suppressed_db(&mut dsp, NATIVE_RATE, dfn::WARMUP_BLOCKS as usize + 5, 62);
+        assert_ne!(dsp.report().flags & REPORT_FLAG_DEEP_FILTER, 0);
+    }
+
+    #[test]
+    fn capture_reset_unbenches_the_model() {
+        let mut dsp = Dsp::new(Params { gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        let mut meter = dfn::CostMeter::new();
+        for _ in 0..100 {
+            meter.add(std::time::Duration::from_millis(20));
+        }
+        dsp.deep_filter_cost = Some(meter);
+        assert!(!dsp.has_deep_filter());
+
+        dsp.reset(NATIVE_RATE);
+        assert!(dsp.has_deep_filter(), "capture reset left the model benched");
+        suppressed_db(&mut dsp, NATIVE_RATE, dfn::WARMUP_BLOCKS as usize + 5, 63);
+        assert_ne!(dsp.report().flags & REPORT_FLAG_DEEP_FILTER, 0);
+    }
+
+    #[test]
+    fn enable_deep_filter_warms_up_before_the_model_is_heard() {
+        let mut dsp = Dsp::new(Params { gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        dsp.disable_deep_filter();
+        let noise = coloured_noise(FRAME_SIZE * 60, 300.0, 64);
+        let mut blocks = noise.chunks(FRAME_SIZE).map(|b| b.to_vec());
+        let mut step = |dsp: &mut Dsp| {
+            let mut b = blocks.next().unwrap();
+            dsp.process_block(&mut b);
+            dsp.report().flags & REPORT_FLAG_DEEP_FILTER != 0
+        };
+        for _ in 0..5 {
+            assert!(!step(&mut dsp));
+        }
+        dsp.enable_deep_filter();
+        for i in 0..dfn::WARMUP_BLOCKS {
+            assert!(!step(&mut dsp), "heard stale lookahead after {i} blocks");
+        }
+        assert!(step(&mut dsp));
+    }
+
+    #[test]
+    fn isolated_recoveries_across_a_long_call_do_not_disable_the_model() {
+        let mut dsp = Dsp::new(Params { gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        let noise = coloured_noise(FRAME_SIZE * 200, 300.0, 65);
+        let mut blocks = noise.chunks(FRAME_SIZE).map(|b| b.to_vec());
+        for cycle in 0..5 {
+            dsp.debug_poison_state();
+            let mut b = blocks.next().unwrap();
+            dsp.process_block(&mut b);
+            assert!(dsp.has_deep_filter(), "lost the model on isolated recovery {cycle}");
+            // Simulate 30 s of healthy audio between isolated glitches.
+            dsp.healthy_blocks = RECOVERY_FORGIVEN_BLOCKS - 1;
+            let mut clean = blocks.next().unwrap();
+            dsp.process_block(&mut clean);
+            assert_eq!(dsp.recent_recoveries, 0, "clean audio did not forgive earlier recovery");
+        }
+        assert!(dsp.recoveries() >= 5);
+        assert!(dsp.has_deep_filter());
+        suppressed_db(&mut dsp, NATIVE_RATE, dfn::WARMUP_BLOCKS as usize + 5, 66);
+        assert_ne!(dsp.report().flags & REPORT_FLAG_DEEP_FILTER, 0);
+    }
+
+    #[test]
+    fn toggling_noise_suppression_off_and_on_recovers_a_disabled_model() {
+        let mut dsp = Dsp::new(Params { gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        let mut block = coloured_noise(FRAME_SIZE, 300.0, 67);
+        for _ in 0..RECOVERIES_BEFORE_NO_SUPPRESSION {
+            dsp.debug_poison_state();
+            dsp.process_block(&mut block);
+        }
+        assert!(!dsp.has_deep_filter());
+        assert!(dsp.suppression_broken);
+        dsp.process_block(&mut block);
+        assert_eq!(dsp.report().flags & REPORT_FLAG_NS_ACTIVE, 0);
+
+        // Toggle off and back on: both suppression and DeepFilterNet return.
+        dsp.set_params(&Params { noise_suppression: 0, gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        dsp.process_block(&mut block);
+        dsp.set_params(&Params { noise_suppression: 1, gate_mode: 0, far_end_ducking: 0, ..Default::default() });
+        dsp.process_block(&mut block);
+        assert!(dsp.has_deep_filter());
+        assert!(!dsp.suppression_broken);
+        suppressed_db(&mut dsp, NATIVE_RATE, dfn::WARMUP_BLOCKS as usize + 5, 68);
+        let flags = dsp.report().flags;
+        assert_ne!(flags & REPORT_FLAG_NS_ACTIVE, 0);
+        assert_ne!(flags & REPORT_FLAG_DEEP_FILTER, 0);
+    }
+
+    #[test]
+    fn cost_meter_forgives_progressively_and_caps_at_thirty_seconds() {
+        assert!(dfn::BENCH_BLOCKS_MAX <= 3_000, "bench cap {} exceeds 30 s", dfn::BENCH_BLOCKS_MAX);
+        let ms = std::time::Duration::from_millis;
+        let slow_second = |meter: &mut dfn::CostMeter| (0..100).for_each(|_| meter.add(ms(20)));
+        let sat_out = |meter: &mut dfn::CostMeter| {
+            let mut blocks = 1;
+            while !meter.sit_out() {
+                blocks += 1;
+            }
+            blocks
+        };
+        let mut meter = dfn::CostMeter::new();
+        for _ in 0..10 {
+            slow_second(&mut meter);
+            sat_out(&mut meter);
+        }
+        // 15 good seconds halves next_bench from 3000 to 1500 instead of
+        // waiting for a spotless minute.
+        (0..1500).for_each(|_| meter.add(ms(1)));
+        slow_second(&mut meter);
+        assert_eq!(sat_out(&mut meter), dfn::BENCH_BLOCKS_MAX / 2);
+    }
+
+    #[test]
+    fn silent_frequency_bin_never_produces_nan_in_band_unit_norm() {
+        let mut state = vec![0.001f32; 96];
+        let mut spec = vec![df::Complex32::new(0.0, 0.0); 96];
+        let mut out_t = vec![0.0f32; 96 * 2];
+        let alpha = 0.99005f32;
+        // More than 2x the ~9,637 frames it took f32 to underflow to 0.0
+        // and divide 0/0 into NaN.
+        for _ in 0..20_000 {
+            spec[0] = df::Complex32::new(0.0, 0.0);
+            spec[1] = df::Complex32::new(1e-3, -1e-3);
+            df::band_unit_norm(&mut spec, &mut state, alpha);
+            assert!(spec.iter().all(|c| c.re.is_finite() && c.im.is_finite()));
+            assert!(state.iter().all(|&s| s.is_finite() && s >= 1e-12));
+        }
+        let mut state_t = vec![0.001f32; 96];
+        let zero_spec = vec![df::Complex32::new(0.0, 0.0); 96];
+        for _ in 0..20_000 {
+            out_t.fill(0.0);
+            df::band_unit_norm_t(&zero_spec, &mut state_t, alpha, &mut out_t);
+            assert!(out_t.iter().all(|x| x.is_finite()));
+            assert!(state_t.iter().all(|&s| s.is_finite() && s >= 1e-12));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn block_timer_ignores_os_preemption_sleep() {
+        let timer = dfn::BlockTimer::start();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let cpu = timer.elapsed();
+        assert!(cpu < dfn::BUDGET, "thread CPU timer counted sleep: {cpu:?}");
     }
 
     #[test]

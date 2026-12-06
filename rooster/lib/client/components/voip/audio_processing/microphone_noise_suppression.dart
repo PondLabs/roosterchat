@@ -108,9 +108,17 @@ class MicrophoneNoiseSuppression {
   }
 
   void _watch() {
+    if (!preference()) {
+      _stalledSince = null;
+      // Turning noise suppression off and back on gives our DSP a fresh
+      // chance instead of locking the rest of the call onto WebRTC's
+      // fallback.
+      _dspFailed = false;
+      return;
+    }
     if (_dspFailed) return;
     final mic = microphone();
-    if (!dsp.isSupported || !preference() || mic == null || !mic.live) {
+    if (!dsp.isSupported || mic == null || !mic.live) {
       _stalledSince = null;
       return;
     }

@@ -101,6 +101,7 @@ name = "audio_dsp"
 version = "0.1.0"
 dependencies = [
  "deep_filter",
+ "libc",
  "nnnoiseless",
 ]
 

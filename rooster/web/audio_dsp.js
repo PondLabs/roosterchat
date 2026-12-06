@@ -254,8 +254,11 @@
         if (msg.type === "report" && graph.onReport) graph.onReport(msg.report);
         else if (msg.type === "error") fail("worker: " + msg.message);
         else if (msg.type === "deepFilterOff") {
+          const wait = typeof msg.benchSeconds === "number" ? " for " + msg.benchSeconds + " s" : "";
           console.warn("roosterAudioDsp: DeepFilterNet took " + msg.averageMs.toFixed(1) +
-            " ms a block, noise suppression continues with RNNoise");
+            " ms a block, noise suppression continues with RNNoise" + wait);
+        } else if (msg.type === "deepFilterOn") {
+          console.info("roosterAudioDsp: DeepFilterNet is suppressing again");
         }
       }, fail);
       const channel = new MessageChannel();

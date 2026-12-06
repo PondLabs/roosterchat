@@ -245,7 +245,9 @@ pub fn band_mean_norm_erb(xs: &mut [f32], state: &mut [f32], alpha: f32) {
 pub fn band_unit_norm(xs: &mut [Complex32], state: &mut [f32], alpha: f32) {
     debug_assert_eq!(xs.len(), state.len());
     for (x, s) in xs.iter_mut().zip(state.iter_mut()) {
-        *s = x.norm() * (1. - alpha) + *s * alpha;
+        // ROOSTER: floor the running norm so a silent bin (e.g. DC after a
+        // high-pass) neither stalls on subnormals nor divides 0/0 into NaN.
+        *s = (x.norm() * (1. - alpha) + *s * alpha).max(1e-12);
         *x /= s.sqrt();
     }
 }
@@ -263,7 +265,8 @@ pub fn band_unit_norm_t(xs: &[Complex32], state: &mut [f32], alpha: f32, out: &m
         o_re.iter_mut(),
         o_im.iter_mut(),
     ) {
-        *s = x.norm() * (1. - alpha) + *s * alpha;
+        // ROOSTER: floor the running norm (see band_unit_norm).
+        *s = (x.norm() * (1. - alpha) + *s * alpha).max(1e-12);
         *o_re /= s.sqrt();
         *o_im /= s.sqrt();
     }

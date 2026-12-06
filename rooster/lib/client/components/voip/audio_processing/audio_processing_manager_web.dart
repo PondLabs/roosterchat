@@ -436,6 +436,7 @@ class WebAudioProcessingManager extends AudioProcessingManager {
   void onGraphDestroyed(RoosterWebTrackProcessor processor) {
     if (processor == _current) {
       _farEndTracks.clear();
+      resetReportTracking();
     }
     notifyStateChanged();
   }

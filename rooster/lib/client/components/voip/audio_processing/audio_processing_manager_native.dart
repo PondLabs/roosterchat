@@ -387,6 +387,7 @@ class NativeAudioProcessingManager extends AudioProcessingManager {
     // Detach from the audio thread before freeing the Rust state.
     await lk.Native.clearExternalAudioProcessing();
     _teardown();
+    resetReportTracking();
     Log.i("Voice DSP: removed from the WebRTC audio pipeline");
   }
 

@@ -51,18 +51,64 @@ pub const BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
 #[cfg(not(target_arch = "wasm32"))]
 const COST_WINDOW_BLOCKS: u32 = 100;
 /// Blocks the model sits out after a slow second, 5 s, doubling with each
-/// slow second that follows up to [`BENCH_BLOCKS_MAX`], 5 min. It used to
-/// be for the rest of the call: one busy moment (starting a screen share
-/// while a game runs) and knocks and claps got through until the user left
+/// slow second that follows up to [`BENCH_BLOCKS_MAX`], 30 s. It used to
+/// climb to 5 min and never reset on a toggle or capture restart, so a
+/// busy machine left knocks and claps coming through until the user left
 /// and joined again.
 #[cfg(not(target_arch = "wasm32"))]
 pub const BENCH_BLOCKS: u32 = 500;
 #[cfg(not(target_arch = "wasm32"))]
-pub const BENCH_BLOCKS_MAX: u32 = 30_000;
-/// Seconds in a row the model has to keep up for before its next time out
-/// is a short one again.
+pub const BENCH_BLOCKS_MAX: u32 = 3_000;
+/// Consecutive good seconds after which the next time out halves back
+/// toward [`BENCH_BLOCKS`].
 #[cfg(not(target_arch = "wasm32"))]
-const BENCH_FORGIVEN_WINDOWS: u32 = 60;
+const BENCH_FORGIVEN_WINDOWS: u32 = 15;
+
+/// Measures how much CPU time a block of inference actually used.
+///
+/// On Unix (Linux PulseAudio/PipeWire), WebRTC's capture thread runs at
+/// normal `SCHED_OTHER` priority (unlike Windows WASAPI's real-time Pro
+/// Audio thread), so wall-clock timing counted OS preemption by games or
+/// the compositor against the model's budget. `CLOCK_THREAD_CPUTIME_ID`
+/// still catches a genuinely slow or thermally throttled CPU without
+/// blaming the model for scheduling jitter.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct BlockTimer {
+    #[cfg(unix)]
+    cpu_start: Option<std::time::Duration>,
+    wall_start: std::time::Instant,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BlockTimer {
+    pub fn start() -> BlockTimer {
+        BlockTimer {
+            #[cfg(unix)]
+            cpu_start: thread_cpu_time(),
+            wall_start: std::time::Instant::now(),
+        }
+    }
+
+    pub fn elapsed(&self) -> std::time::Duration {
+        #[cfg(unix)]
+        if let (Some(start), Some(now)) = (self.cpu_start, thread_cpu_time()) {
+            return now.saturating_sub(start);
+        }
+        self.wall_start.elapsed()
+    }
+}
+
+#[cfg(unix)]
+fn thread_cpu_time() -> Option<std::time::Duration> {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `ts` is a valid out-pointer to a `libc::timespec`.
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    if rc == 0 && ts.tv_sec >= 0 && ts.tv_nsec >= 0 {
+        Some(std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32))
+    } else {
+        None
+    }
+}
 
 /// Times the model's blocks and sits it out while the machine is too busy
 /// for it.
@@ -86,6 +132,12 @@ impl CostMeter {
             next_bench: BENCH_BLOCKS,
             good_windows: 0,
         }
+    }
+
+    /// Clears any active time out and resets backoff (e.g. when the user
+    /// toggles noise suppression off and on, or the capture restarts).
+    pub fn reset(&mut self) {
+        *self = CostMeter::new();
     }
 
     /// Whether the model sits this block out.
@@ -120,7 +172,8 @@ impl CostMeter {
         } else {
             self.good_windows = self.good_windows.saturating_add(1);
             if self.good_windows >= BENCH_FORGIVEN_WINDOWS {
-                self.next_bench = BENCH_BLOCKS;
+                self.good_windows = 0;
+                self.next_bench = (self.next_bench / 2).max(BENCH_BLOCKS);
             }
         }
     }

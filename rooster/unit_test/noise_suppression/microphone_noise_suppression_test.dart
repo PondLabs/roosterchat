@@ -289,6 +289,29 @@ void main() {
       expect(failures, 1);
     });
 
+    test('toggling noise suppression off and on gives a failed DSP a fresh try',
+        () async {
+      dsp.processing = false;
+      await liveFor(const Duration(seconds: 5));
+      expect(ns.dspFailed, isTrue);
+      expect(mic!.webrtcNoiseSuppression, isTrue);
+
+      // Turning noise suppression off clears the failure latch and turns
+      // WebRTC's suppressor off.
+      preference = false;
+      await ns.update();
+      expect(ns.dspFailed, isFalse);
+      expect(mic!.webrtcNoiseSuppression, isFalse);
+
+      // Turning it back on with a healthy DSP uses ours alone (never both).
+      dsp.processing = true;
+      preference = true;
+      await liveFor(const Duration(seconds: 5));
+      expect(ns.dspFailed, isFalse);
+      expect(ns.wantWebrtcSuppressor, isFalse);
+      expect(mic!.webrtcNoiseSuppression, isFalse);
+    });
+
     // Windows' capture thread dying starves the DSP along with everything
     // else. The microphone watch repairs the capture; giving up on our DSP
     // for it spent the call's only fallback, and the next death had no

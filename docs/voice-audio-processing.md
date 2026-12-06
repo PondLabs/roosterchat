@@ -276,27 +276,39 @@ crate resamples). The worker hands unit-scale 480-sample blocks.
    blocks (`Dsp::gate_vad`); keeping it open takes only the first. Without the model RNNoise does both, as it used to: in
    the app's first half second while the model is built on a thread of its
    own (`ModelLoad::Background`, `rooster_dsp_create`), for a while when
-   the machine is too busy for the model (native, below), and for good when
-   it takes over 8 ms a block on average in the browser (the web worker's
-   timer) or cannot be built.
+   the machine is too busy for the model (native and browser, below), or
+   when it cannot be built.
 
-   Native (`dfn::CostMeter`): after a second most of whose blocks took over
-   6 ms the model sits out 5 s, then runs again; each slow second that
-   follows doubles the time out, up to 5 min, and a minute of keeping up
-   makes the next one 5 s again. Until 2026-11-27 it was an average over
-   the last 64 blocks and for the rest of the call. Report: "after one of
-   us shares a screen or opens a camera, noise suppression no longer cuts
-   clapping, until they leave the room and come back". One stall of a third
-   of a second on the capture thread (a capture and an encoder starting,
-   often beside a game) put that average over budget, and RNNoise, which
-   lets knocks and claps through, suppressed alone from then on with
-   nothing to show for it. Not reproduced on the reporter's machine: the
-   log now says "Voice DSP: the model gave way to RNNoise" when it sits out
-   for more than a second and "the model is suppressing again" when it is
-   back (`AudioProcessingManager.publishReport`), so the next report can be
-   checked against it. The model's lookahead holds the last audio it heard,
-   so a model that arrives mid-stream, one switched back on and one after
-   the capture restarts run 20 blocks beside RNNoise before they are heard.
+   Native (`dfn::CostMeter`) and browser (`audio_dsp.worker.js`): after a
+   second most of whose blocks took over budget (6 ms thread CPU time on
+   Unix via `CLOCK_THREAD_CPUTIME_ID` — so OS preemption of Linux's
+   non-RT PulseAudio/PipeWire thread is not blamed on the model — or wall
+   time on Windows; 8 ms in the browser worker) the model sits out 5 s,
+   then runs again; each slow second that follows doubles the time out, up
+   to 30 s, and every 15 good seconds halves the next time out back toward
+   5 s. Toggling noise suppression off and back on (or a capture reset)
+   clears any active time out and gives the model a fresh start right away.
+   Isolated NaN recoveries separated by 30 s of clean audio are forgiven so
+   they never permanently disable the model across a long call, and
+   `band_unit_norm` floors its running norm at `1e-12` so silent frequency
+   bins never stall on subnormals or divide `0/0` into NaN. Until
+   2026-11-27 the cost guard was an average over the last 64 blocks and
+   for the rest of the call; until 2026-12-06 it still used wall-clock
+   time on Linux, climbed to 5 min without resetting on toggle, and
+   accumulated isolated NaN recoveries for the whole call. Report: "after
+   one of us shares a screen or opens a camera, noise suppression no
+   longer cuts clapping, until they leave the room and come back". One
+   stall of a third of a second on the capture thread (a capture and an
+   encoder starting, often beside a game) put that average over budget,
+   and RNNoise, which lets knocks and claps through, suppressed alone from
+   then on with nothing to show for it. Not reproduced on the reporter's
+   machine: the log now says "Voice DSP: the model gave way to RNNoise"
+   when it sits out for more than a second and "the model is suppressing
+   again" when it is back (`AudioProcessingManager.publishReport`), so the
+   next report can be checked against it. The model's lookahead holds the
+   last audio it heard, so a model that arrives mid-stream, one switched
+   back on and one after the capture restarts run 20 blocks beside RNNoise
+   before they are heard.
 4. Gate (`gate.rs`): manual threshold, or VAD-driven with hysteresis
    (open above 0.5, close below 0.3) *and* above a threshold it sets from
    the background level (see the status of 2026-10-10), 250 ms
