@@ -53,6 +53,86 @@ abstract final class _Flora {
   static const plume = 0xF1DDA6;
 }
 
+/// Soft, slightly scalloped foliage. Move coinciding vertices together
+/// so none of the lobes open up as the camera passes a shrub.
+tjs.BufferGeometry _leafCluster({double ripple = 0.065}) {
+  final geometry = _rounded(tjg.IcosahedronGeometry(1, 1));
+  final p = geometry.attributes['position'] as tjs.BufferAttribute;
+  for (var i = 0; i < p.count; i++) {
+    final x = p.getX(i)!.toDouble(), y = p.getY(i)!.toDouble();
+    final z = p.getZ(i)!.toDouble();
+    final swelling = math.sin(5 * x + 2 * z) * math.cos(5 * y - z) +
+        0.55 * math.sin(7 * z - 3 * x);
+    final k = 1 + ripple * swelling;
+    p.setXYZ(i, x * k, y * k, z * k);
+  }
+  return geometry;
+}
+
+/// An arched and pointed maize leaf. A folded blade, with two faces
+/// on either side of its midrib and a tip below the stem.
+tjs.BufferGeometry _cornBlade(double length, double width) {
+  final l = length;
+  final w = width / 2;
+  final points = <double>[
+    0,
+    0,
+    0,
+    l * 0.43,
+    0.13 * l,
+    -w,
+    l * 0.43,
+    0.19 * l,
+    0,
+    l * 0.43,
+    0.13 * l,
+    w,
+    l * 0.77,
+    0.04 * l,
+    -w * 0.67,
+    l * 0.77,
+    0.08 * l,
+    0,
+    l * 0.77,
+    0.04 * l,
+    w * 0.67,
+    l,
+    -0.25 * l,
+    0
+  ];
+  const top = [
+    0,
+    2,
+    1,
+    0,
+    3,
+    2,
+    1,
+    2,
+    4,
+    2,
+    5,
+    4,
+    2,
+    3,
+    5,
+    3,
+    6,
+    5,
+    4,
+    5,
+    7,
+    5,
+    6,
+    7
+  ];
+  return tjs.BufferGeometry()
+    ..setAttributeFromString('position',
+        tjs.Float32BufferAttribute.fromList([...points, ...points], 3, false))
+    ..setIndex([...top, for (final i in top.reversed) i + 8])
+    ..computeVertexNormals();
+}
+
 extension _Plants on _Scenery {
   /// The table's bounds (kit's `_b` is a colour's blue).
   Rect get _table => hole.bounds;
@@ -212,7 +292,7 @@ extension _Plants on _Scenery {
   void _boxwood(_Merged into, Vec2 at, double r, _Rand rand,
       {bool pair = true}) {
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x, _Scenery._ground + r * 0.8, at.y,
           yaw: rand.range(0, 6.28), sx: r, sy: r * 0.92, sz: r),
       rand.chance(0.5) ? _Flora.box : _Flora.boxLight,
@@ -225,7 +305,7 @@ extension _Plants on _Scenery {
     final a = rand.range(0, math.pi * 2);
     final reach = r * 0.9 + small * 0.55;
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x + math.cos(a) * reach, _Scenery._ground + small * 0.78,
           at.y + math.sin(a) * reach,
           sx: small, sy: small * 0.92, sz: small),
@@ -253,7 +333,7 @@ extension _Plants on _Scenery {
     const ball = 0.42;
     final ballY = _Scenery._ground + potHeight + stem + ball * 0.8;
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x, ballY, at.y, sx: ball, sy: ball * 0.94, sz: ball),
       _Flora.box,
       baseShade: 0.62,
@@ -265,7 +345,7 @@ extension _Plants on _Scenery {
     into.add(tjg.CylinderGeometry(0.03, 0.035, 0.3, 5, 1, true),
         _place(at.x, ballY + ball * 0.9, at.y), _Farm.trunk);
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x, ballY + ball + 0.12 + top * 0.8, at.y,
           sx: top, sy: top * 0.94, sz: top),
       _Flora.boxLight,
@@ -281,7 +361,7 @@ extension _Plants on _Scenery {
   void _hydrangea(_Merged into, Vec2 at, double r, _Rand rand) {
     final mound = _Scenery._ground + r * 0.42;
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x, mound, at.y,
           yaw: rand.range(0, 6.28), sx: r, sy: r * 0.72, sz: r),
       _Flora.hydrangeaLeaf,
@@ -522,7 +602,7 @@ extension _Plants on _Scenery {
       {double lift = 0, int blossoms = 6}) {
     final y = _Scenery._ground + lift + sy * 0.78;
     into.add(
-      tjg.IcosahedronGeometry(1, 1),
+      _leafCluster(),
       _place(at.x, y, at.y, yaw: rand.range(-0.2, 0.2), sx: sx, sy: sy, sz: sz),
       rand.chance(0.5) ? _Flora.hawthorn : _Flora.hawthornLight,
       baseShade: 0.5,
@@ -600,7 +680,7 @@ extension _Plants on _Scenery {
     }
     // The middle, fuller.
     into.add(
-      small ? _softBall() : tjg.IcosahedronGeometry(1, 1),
+      small ? _softBall() : _leafCluster(),
       _place(at.x, _Scenery._ground + r * 0.62, at.y,
           yaw: rand.range(0, 6.28), sx: r * 0.62, sy: r * 0.6, sz: r * 0.62),
       main,

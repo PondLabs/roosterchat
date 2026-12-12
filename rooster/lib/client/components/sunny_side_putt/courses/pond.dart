@@ -39,6 +39,7 @@ const Kicker _pond1Kicker =
 HoleDef _lilyPadLane() {
   return HoleDef(
     id: 'pond_1',
+    feather: const Vec2(15.1, 8.8),
     par: 2,
     tee: _pond1Tee,
     nest: Nest(_pond1Nest, 0.95),
@@ -102,6 +103,7 @@ const Vec2 _pond2WeirEnd = Vec2(31, 8.75);
 HoleDef _theWeir() {
   return HoleDef(
     id: 'pond_2',
+    feather: const Vec2(17.3, 12.7),
     par: 2,
     tee: _pond2Tee,
     nest: Nest(_pond2Nest, 0.95),
@@ -198,6 +200,7 @@ HoleDef _islandGreen() {
       width: _pond3PierWidth, height: _pond3Pier);
   return HoleDef(
     id: 'pond_3',
+    feather: const Vec2(14.5, 26.0),
     par: 3,
     tee: _pond3Tee,
     nest: Nest(_pond3Island, 0.95),
@@ -272,6 +275,7 @@ HoleDef _boardwalk() {
   final (north, south) = stripEdges(_pond4Walk, 5);
   return HoleDef(
     id: 'pond_4',
+    feather: const Vec2(18.0, 22.9),
     par: 3,
     tee: _pond4Tee,
     nest: Nest(_pond4Nest, 0.95),
@@ -319,6 +323,7 @@ const double _pond5Rise = 0.8;
 HoleDef _duckWalk() {
   return HoleDef(
     id: 'pond_5',
+    feather: const Vec2(10.6, 9.2),
     par: 3,
     tee: _pond5Tee,
     nest: Nest(_pond5Nest, 0.95),
@@ -393,6 +398,7 @@ List<Vec2> _pond6Causeway() {
 HoleDef _frogPond() {
   return HoleDef(
     id: 'pond_6',
+    feather: const Vec2(19.2, 17.7),
     par: 4,
     tee: _pond6Tee,
     nest: Nest(_pond6Island, 0.95),

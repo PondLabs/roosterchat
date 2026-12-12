@@ -58,6 +58,9 @@ void main() {
       aim.hold(Vec2.zero, angle: 0, power: AimController.keyPowerStart);
       aim.stepPower(1);
       expect(aim.state!.power, closeTo(0.55, 1e-9));
+      aim.stepPower(1, fine: true);
+      expect(aim.state!.power, closeTo(0.56, 1e-9));
+      aim.stepPower(-1, fine: true);
       aim.stepPower(-3);
       expect(aim.state!.power, closeTo(0.40, 1e-9));
       for (var i = 0; i < 40; i++) {
@@ -72,14 +75,14 @@ void main() {
       expect(aim.state!.power, closeTo(aim.keyPowerMin, 1e-9));
       expect(
           aim.state!.dragLength, greaterThanOrEqualTo(AimController.deadZone));
-      expect(aim.keyPowerMin, closeTo(0.30, 1e-9));
+      expect(aim.keyPowerMin, closeTo(0.10, 1e-9));
 
       aim.turnBy(AimController.keyTurnStep);
       expect(aim.state!.angle, closeTo(AimController.keyTurnStep, 1e-9));
       // Committed like a drag: the angle and power it holds.
       final shot = aim.commit();
       expect(shot, isNotNull);
-      expect(shot!.power, closeTo(0.30, 1e-9));
+      expect(shot!.power, closeTo(0.10, 1e-9));
       expect(aim.isActive, isFalse);
     });
   });
@@ -225,6 +228,26 @@ void main() {
       expect(moves.whereType<ShotInput>(), isEmpty);
       expect(match.myStrokesThisHole, 0);
       await tester.sendEventToBinding(mouse.removePointer());
+    });
+
+    testWidgets(
+        'half a screen pull stays at 50% after zoom and cancels on return',
+        (tester) async {
+      await boot(tester);
+      for (final zoom in [1.0, 1.5]) {
+        final rig = game.world3d.rig;
+        rig.pinch(zoom, distanceAtGestureStart: rig.distance);
+        final finger = await tester.startGesture(const Offset(302, 210));
+        await finger.moveBy(const Offset(0, 72));
+        await tester.pump();
+        expect(game.aim.state!.power, closeTo(0.5, 1e-6));
+        expect(find.text('50%'), findsOneWidget);
+        await finger.moveBy(const Offset(0, -72));
+        await finger.up();
+        await tester.pump();
+        expect(find.byType(PuttPowerMeter), findsNothing);
+        expect(moves.whereType<ShotInput>(), isEmpty);
+      }
     });
 
     testWidgets('a release inside the dead zone is a cancel', (tester) async {

@@ -49,6 +49,7 @@ HoleDef _firstFurrow() {
   final bounds = _boundsOf(_maze1);
   return HoleDef(
     id: 'maze_1',
+    feather: const Vec2(14.0, 11.6),
     par: 2,
     tee: _spot(_maze1, 'T'),
     nest: Nest(_spot(_maze1, 'N'), 0.95),
@@ -122,6 +123,7 @@ HoleDef _crossroads() {
   final bounds = _boundsOf(_maze2);
   return HoleDef(
     id: 'maze_2',
+    feather: const Vec2(14.0, 14.1),
     par: 3,
     tee: _spot(_maze2, 'T'),
     nest: Nest(_spot(_maze2, 'N'), 0.95),
@@ -198,6 +200,7 @@ HoleDef _hedgeHop() {
   final bounds = _boundsOf(_maze3);
   return HoleDef(
     id: 'maze_3',
+    feather: const Vec2(16.5, 16.9),
     par: 3,
     tee: _spot(_maze3, 'T'),
     nest: Nest(_spot(_maze3, 'N'), 0.95),
@@ -252,6 +255,7 @@ HoleDef _theBurrow() {
   final bounds = _boundsOf(_maze4);
   return HoleDef(
     id: 'maze_4',
+    feather: const Vec2(6.1, 21.6),
     par: 3,
     tee: _spot(_maze4, 'T'),
     nest: Nest(_spot(_maze4, 'N'), 0.95),
@@ -316,6 +320,7 @@ HoleDef _deadEnds() {
   final bounds = _boundsOf(_maze5);
   return HoleDef(
     id: 'maze_5',
+    feather: const Vec2(13.7, 9.2),
     par: 3,
     tee: _maze5Tee,
     nest: Nest(_spot(_maze5, 'N'), 0.95),
@@ -388,6 +393,7 @@ HoleDef _grandMaze() {
   final bounds = _boundsOf(_maze6);
   return HoleDef(
     id: 'maze_6',
+    feather: const Vec2(10.2, 24.0),
     par: 4,
     tee: _spot(_maze6, 'T'),
     nest: Nest(_spot(_maze6, 'N'), 0.95),

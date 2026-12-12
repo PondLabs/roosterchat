@@ -26,6 +26,7 @@ import 'package:rooster/client/components/sunny_side_putt/courses/sunny_side_put
 
 import 'putt_art.dart';
 import 'putt_look.dart';
+import 'putt_records.dart';
 import 'stub_courses.dart';
 
 /// Sounds the view's audio service knows. The harness picks them from the
@@ -123,6 +124,7 @@ enum PuttFxSpotKind {
   back,
   holed,
   pick,
+  feather,
 
   /// Anyone cast a power-up ([PuttFxSpot.effectId]): the burst at the
   /// caster's egg ([PuttFxSpot.at], where it stood as it cast) and the
@@ -299,7 +301,9 @@ class PuttMatch extends ChangeNotifier {
     this.avatarOf,
     List<String> seatedPlayerIds = const [],
     PuttLook? look,
-  })  : engine = engine ?? PuttEngine(config),
+    PuttRecords? records,
+  })  : records = records ?? PuttRecords(),
+        engine = engine ?? PuttEngine(config),
         _look = look ?? savedPuttLook() {
     if (engine == null) {
       for (final id in seatedPlayerIds) {
@@ -639,6 +643,20 @@ class PuttMatch extends ChangeNotifier {
   /// else joined. Only a solo match pauses under the settings menu; with
   /// others the hole (and the host's engine) keeps running under it.
   bool get playsAlone => remoteMove == null && engine.players.length <= 1;
+
+  final PuttRecords records;
+  bool get hasFeather => engine.hasFeather(localPlayerId);
+
+  /// Guests only write confirmed finishes from host snapshots. The local
+  /// simulation is optimistic and can be rolled back by a moving hen.
+  void recordFinish() {
+    final current = hole;
+    if (current == null ||
+        current.feather == null ||
+        myBall?.holed != true ||
+        isSpectator) return;
+    records.finish(current.id, myStrokesThisHole, feather: hasFeather);
+  }
 
   /// This client's egg: interpolated for drawing.
   Vec2? get myEggRenderPosition => engine.world?.ball(localPlayerId) == null
@@ -1037,7 +1055,14 @@ class PuttMatch extends ChangeNotifier {
         if (event.playerId != localPlayerId) return const [];
         _hasPutted = true;
         return [PuttNotice(puttSfxFor(event.power))];
+      case FeatherPicked():
+        if (event.playerId != localPlayerId) return const [];
+        fxSpots.add(PuttFxSpot(PuttFxSpotKind.feather, at: event.at));
+        return const [PuttNotice(PuttSfx.powerUpReveal)];
       case PlayerHoled():
+        if (event.playerId == localPlayerId && remoteMove == null) {
+          recordFinish();
+        }
         // Told when the egg is down the cup ([_landDrops]).
         _drops.add((
           puttDropSeconds,

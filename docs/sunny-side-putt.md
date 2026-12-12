@@ -4,18 +4,27 @@ The first call activity: a minigolf whose balls are EGGS and whose
 holes are NESTS, on a farm, with power-ups. Inspired by Discord's Putt
 Party — the numbers follow it; the identity is the Rooster's own.
 
-![the eggs on the tee: name tags, the viewer's pin and ring](images/sunny-side-putt/01-the-egg-on-the-tee.jpg)
-![aiming: the pull and the power toward the bumper crown](images/sunny-side-putt/02-aiming-the-putt.jpg)
+![The Coop, lining up a bank shot beside the first golden feather](images/sunny-side-putt/aiming-a-bank.png)
 
-In play:
+The white dots trace the first part of a putt. The diamond marks the
+bank and the gold dots show the rebound. This frame comes from an
+offscreen render of the game and its HUD.
 
-![a hole in one: the egg hatches in the nest](images/sunny-side-putt/05-in-the-nest.jpg)
-![the hole's results](images/sunny-side-putt/06-hole-end.jpg)
+[Watch the egg drop into the cup and hatch on The Weir](images/sunny-side-putt/cup-drop.mp4)
+(4 seconds, silent). The clip shows the second putt of the reference
+solution on hole 2 of The Pond, rendered at 30 frames per second.
 
-A short gameplay clip (the coach, the aim, the roll, the hatch, the
-results):
+<details>
+<summary>Earlier gameplay captures</summary>
 
-[putt-sunny-side-putt-3d.mp4](images/sunny-side-putt/putt-sunny-side-putt-3d.mp4)
+![The eggs on the tee with name tags and the player's pin](images/sunny-side-putt/01-the-egg-on-the-tee.jpg)
+![Aiming toward the bumper crown](images/sunny-side-putt/02-aiming-the-putt.jpg)
+![An egg hatches in the nest after a hole in one](images/sunny-side-putt/05-in-the-nest.jpg)
+![Hole results](images/sunny-side-putt/06-hole-end.jpg)
+
+[Watch a putt from the coaching gesture to the hatch and results](images/sunny-side-putt/putt-sunny-side-putt-3d.mp4)
+
+</details>
 
 ## The game
 
@@ -27,14 +36,21 @@ results):
 - Out of time: the hole scores max(strokes taken, par + 2). Putt
   Party's exact rule is not documented anywhere we could verify; this
   is ours, and it punishes stalling without ending a comeback.
-- Aiming is a slingshot drag, and the putt goes exactly where the aim
-  points at release; the engine adds no hidden error. As in Putt Party
-  the aim sways from the moment the pull starts, wider at every level of
-  the stroke: a one-chevron tap holds still, the middle levels sway a
-  few degrees, a full pull about 7 degrees either side
-  (`PuttConfig.wobbleMaxRadians`, 0.12; `AimController.swayReach`), so a
-  hard putt is the hard one to line up and its release is the skill.
-  The Hawk Eye power-up holds the aim still.
+- Drag back and release to putt. The aim holds steady through 25% power.
+  Harder shots sway at 0.85 Hz, reaching about four degrees either
+  way at full power
+  (`PuttConfig.wobbleMaxRadians` is 0.07). The shot follows the direction
+  shown on release. Hawk Eye keeps a hard putt steady.
+- Each of the 30 holes has a golden feather. Roll or jump through it
+  and finish the hole before time runs out to keep it. Every player has
+  their own feather, so the whole group can try the same line. Only
+  strokes count toward the leaderboard.
+- The course picker and expanded scorecard show the collection count.
+  Gold dots on the scorecard mark holes with saved feathers. The results card shows
+  the fewest strokes you've used to finish that hole. A detour on a
+  replay can add a feather while keeping an earlier low score.
+  `PuttRecords` stores these on the device. Guests save only a finish
+  confirmed by the host. Demo rounds use temporary records.
 - After each hole the results card stays up for 8 seconds in a live
   session (Continue counts the seconds down while a band sweeps across
   it), then the match moves on by itself; the host's Continue moves on at
@@ -427,13 +443,12 @@ course, each the bold line beside a longer, safer one:
 
 #### Previews
 
-The course cards (the launch options and casual's next-course vote) show
-the course's first hole from above: a PNG per hole in
-`rooster/assets/sunny_side_putt/previews/<hole id>.png`, 320x200, 10-25 KB
-each. They are drawn from the course data by `PuttHolePreviewPainter`
-(`putt_course_preview.dart`: the theme's turf in mown stripes, the relief
-lit from the top left, rough where no egg can roll, water, rails, the
-tee and the nest), with no GPU. After a course changes, redraw them all:
+Course cards in the launcher and the next-course vote show the first
+hole from above. Each hole has a 320×200 PNG in
+`rooster/assets/sunny_side_putt/previews/<hole id>.png`.
+`PuttHolePreviewPainter` draws the mown diamonds, slope lighting, rough,
+water, rails, feather, tee and nest directly from the course data.
+Regenerate the images after changing a hole.
 
     cd rooster && flutter test tools/gen_putt_previews_test.dart
 
@@ -580,6 +595,13 @@ own; the Barn's bulbs are one emissive mesh with one cloud of soft halos
 road signs carry pictures only, never words. The farm group lists what
 it stood in `userData['props']` (name, spot, footprint) for the tests.
 
+The farm batches keep the original vertex indices of the models, including
+the batches beyond the shadow box. The oak trunks, pines, hay rolls and
+rocks follow the meadow's surface. Their contact shadows share a single
+384 × 384 texture with those of the buildings, shrubs and flower beds.
+The meadow gets this texture when it first appears. The game updates it
+after placing the scenery, so the renderer can reuse the same material.
+
 Each course also grows plants of its own round the table and in the
 garden beds the walls carve off it (`world3d/plants.dart`), in place of
 the round bushes every course once shared: clipped boxwood balls, potted
@@ -725,11 +747,11 @@ true egg profiles painted in the player's colour with the band they
 picked (see Looks; one paint per colour and pattern, made the first time an
 egg wears it and shared after), and their shells' own light takes the
 paint's colours, so at the Barn's dusk the shell stays white and the band
-glows; they roll
-by their velocity, leave a trail when fast, settle on their side, and
-slide into the nest when they sink. There the egg hatches
-(`world3d/hatch.dart`): the shell's cap pops off in the player's colour
-and a chick rises out of the cup in the other half onto the nest's lip,
+glows. The painted face looks back down the tee line at the start and
+turns with the shell as it rolls. Eggs leave a trail when fast, settle
+on their side and drop into the nest on a successful putt. When the egg
+hatches (`world3d/hatch.dart`), the shell's cap pops off in the player's
+colour and a chick rises out of the cup in the other half onto the lip,
 wearing its player's hat (each of the three pooled chicks carries every
 hat and shows one), hops three times flapping at the camera and drops
 back in (the viewer's
@@ -740,25 +762,19 @@ under the HUD's widgets, and show the player's picture alone while their
 egg draws under 26 pixels tall (the opening's wide shot, the whole-hole
 view). An egg standing in front of the viewer's resting egg on the
 screen fades to a third of itself until the viewer putts (the close
-camera behind a fresh egg looks along the tee's ring). The nest is a
-cup sunk into the green: a dark opening flush with the turf, a wall
-falling from lit earth to near black, a floor with straw lying on it, a
-dark ring of turf and a dish of shade round the rim, and a low ring of
-straw lining it. The turf is one mesh, not cut: the cup's inside is drawn
-first, then a colourless disc at the opening writes the turf's depth
-(lifted 0.005 and pulled nearer by polygon offset), so the turf drawn after
-it skips the opening, on the web as on desktop. A holed egg slides to the
-middle and falls below the opening in about 0.3 s; from then on its shell
-and outline draw opaque with the cup's inside, before that disc (which
-would cut it at the turf line), as the chick rising out of the cup always
-does. The party waits for the drop (`puttDropSeconds`, 0.42 s, in
-`putt_art.dart`): the camera's close-up, the chick, the straw and the
-confetti, the score's banner and the nest's sounds all start when the egg
-is down the cup, under the hole's own framing until then. They used to
-start the tick the physics takes the egg, with it still up on the lip,
-which read as a cutscene for a putt the game already knew was in. The
-confetti crown of the viewer's own sink keeps near the nest, and paper
-that lands fades away. The power-ups' marks on the green - the
+camera behind a fresh egg looks along the tee's ring).
+
+The grass pattern runs right up to the nest. A narrow band of straw
+hugs the edge of the cut. The 48-sided opening joins
+a tapered wall of roots and dark earth, with a straw-lined floor 2.1
+units below the green. On a confirmed putt the full-sized egg rolls
+over the lip, accelerates down into shadow and settles on the floor.
+The camera looks into the cup, then lowers as the egg disappears behind
+the near rim. Reduced motion skips this move. The chick, straw, confetti,
+score banner and sounds wait for the drop (`puttDropSeconds`, 0.62 s
+in `putt_art.dart`). This timing only affects presentation. Confetti
+flies around the rim, leaving a gap on the camera side so you can see
+the chick. The paper fades when it lands. The power-ups' marks on the green - the
 targeting rings and push arrows, the wind's streaks, the swap's violet -
 wear ink or depth enough to read on light turf.
 
@@ -856,23 +872,26 @@ world builds those with `_gridPlane`.
 
 ### Playing it
 
-- Aim from anywhere: press on the green, drag back, let go. The aim is
-  Putt Party's, and it is the same two things on every putt of every
-  hole, power-ups or not: the pull, a band in the viewer's colour from
-  the egg back to where the slingshot is drawn with a ring at its end,
-  and the row of white chevrons ahead of the egg, one per level of the
-  stroke (eight at a full pull, none inside the tap's dead zone). The row
-  swings with the sway; the band stays along the pull. Nothing predicts
-  the roll: no dotted guide, no mark where the egg would stop or land,
-  no trace of the last putt, so the aim never shows something on one
-  hole that it leaves out on the next. The aim draws over the other eggs
-  (no egg in the way hides where the putt goes) and under the viewer's
-  own (`world3d/aim_fx.dart`).
-- The keys putt too, for a player who cannot drag precisely (a
-  trackpad, a shaky hand): Left and Right turn the aim 3 degrees a press
-  (half a degree with Shift), Up and Down set the power in 5% steps (30%
-  to full: softer than the first step a pull out of the tap's dead zone
-  reaches would fire nothing), and Space or Enter putts. The first key
+- Tap the strip in the top left for standings, course progress and
+  golden feathers. Tap it again or press Escape to close it. A drag on
+  the green closes it and starts a shot in one gesture. The bottom right
+  shows only the power-ups in hand.
+- Start a drag anywhere on the green. Power follows screen travel, so
+  the same drag gives the same percentage across zoom levels and hills.
+  A full pull takes 24% of the shorter screen dimension, clamped to
+  84–188 logical pixels. Pull back to the starting point to cancel.
+- The band follows your pull and the chevrons follow your release angle.
+  The meter shows power as a percentage even when a rail cuts the row
+  short. The dotted preview follows the first 0.75 seconds at most,
+  including slopes, moving obstacles, boosts and jumps. A diamond marks
+  the first bank and the trail turns gold. A red cross warns of water,
+  a silo or a shot going out of bounds. The trail ends at a portal.
+  `PuttGuide.trace` runs the physics on a private copy with just your egg.
+  Other players can still deflect the shot or change the course with a
+  power-up before you release.
+- Left and Right turn the aim by 3 degrees. Up and Down adjust power
+  in 5% steps from 10% to full. Hold Shift for half-degree turns and
+  1% power changes. Space or Enter putts. The first arrow key
   starts the aim from the egg toward the nest at half power. The keys
   hold the same aim a drag does (`AimController.hold`, `turnBy`,
   `stepPower`), so the band and the row follow every press (the band as
@@ -886,32 +905,19 @@ world builds those with `_gridPlane`.
   plays with no menu up (a picker's rows, a focused button and the chat
   keep theirs), and then always, so the aim never walks the focus off the
   green. The first aim hint names them on desktop and in a browser.
-- Until the first putt of the match (and after 14 seconds idle with the
-  egg ready), a coach shows the gesture over the egg: a hand presses,
-  pulls back away from the nest and lets go while the same aim the green
-  draws grows with it, the band back to the hand and one more white
-  chevron per level (`putt_coach.dart`).
-- The camera opens with a low sweep over the nest, then swings round
-  behind the viewer's egg on the tee looking down the line to the nest,
-  as Putt Party opens a hole: the egg dead centre, the nest straight ahead
-  up the screen (`PuttCameraRig.yawToward`, taken once per hole, so a
-  resize frames again from the same side). It frames the egg and the nest
-  inside the part of the screen the HUD leaves free (the points are
-  projected through the camera the glide ends at) and follows the egg,
-  never turning after a putt, as Putt Party's does not; C toggles the whole-hole view, a right drag orbits,
-  the wheel or a pinch zooms. It is always on the viewer's own egg, as
-  in Putt Party: once the egg is in, the camera keeps the nest it went
-  in, and another player's putt never takes it. A spectator, with no egg
-  of their own, watches the field instead - the egg rolling, else the
-  nearest, kept until another putts or it drops in. At rest the frame
-  comes no farther out than keeps my egg 30 pixels tall: a nest too far
-  for that gives way to the stretch toward it (the egg low in the
-  frame), and a marker on the edge of the free view - the flag with the
-  hole's number - points at the nest while it is off the screen, behind
-  the camera or under one of the HUD's widgets, never beside a nest in
-  sight (`putt_nest_marker.dart`).
+- The opening hint and its hand gesture retire after seven seconds
+  or the first putt. Aiming clears the controls and score strip, leaving
+  a slim power meter. In the last 15 seconds, the red timer stays visible
+  in the opposite corner from the map.
+- The camera sweeps over the farm for 1.85 seconds, then looks from
+  behind the egg toward the nest. It leaves room ahead to read the lane
+  and eases that lead away as the egg approaches the cup. Reduced motion
+  skips the sweep. C toggles the whole-hole view, a right drag orbits,
+  and the wheel or a pinch zooms. The offscreen flag points to the
+  nest when it leaves the view or sits behind the HUD
+  (`putt_nest_marker.dart`).
   While the viewer aims with the nest out of sight, a small map of the
-  hole under the course's chip shows the walls, the water, the nest, the
+  hole in the top left shows the walls, water, nest, feather,
   eggs and where the aim points, turned with the camera so that ahead
   is up (`putt_mini_map.dart`).
 - With the system's reduced motion on, the hole opens on its play
@@ -990,11 +996,10 @@ soundboard's CC0 "Rooster Crowing" by LoafDV
   cannot land.
 - `ui/organisms/sunny_side_putt/` - the view: a real 3D scene on
   `three_js` (`putt_world3d.dart`, its builders under `world3d/`) under
-  the Flutter HUD (`putt_hud.dart`: the hole bar - hole, par, my strokes,
-  the clock turning comb red through the last fifteen seconds - with the
-  course's holes as dots under it, the course chip, the camera and settings
-  buttons, banners by kind, the scorecard, the hint line, the power-up
-  carton and its targeting, and the results and match-over cards), the
+  the Flutter HUD (`putt_hud.dart`). The compact strip shows the hole,
+  par, strokes and time. Its expanded view adds the course, mode, progress
+  and scorecard. The HUD also handles the shot meter, power-ups, targeting
+  and results. The remaining overlays include the
   cast feed under the top bar (`putt_cast_feed.dart`), the
   name tags, settings/vote menus, the spectator strip, and the
   audio (see Sound; volume per bus in the settings). The world only reads the engine's snapshots; the physics

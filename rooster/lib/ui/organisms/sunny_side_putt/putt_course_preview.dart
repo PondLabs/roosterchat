@@ -54,45 +54,45 @@ class PuttHolePreview extends StatelessWidget {
   final prefix = holeId.split('_').first;
   return switch (prefix) {
     'maze' => (
-        meadow: const Color(0xFF8BA951),
-        light: const Color(0xFF7CBB37),
-        dark: const Color(0xFF68AB2D),
-        fringe: const Color(0xFF4F9223),
+        meadow: const Color(0xFF77953A),
+        light: const Color(0xFF80BE37),
+        dark: const Color(0xFF5BAC32),
+        fringe: const Color(0xFF277337),
         rail: const Color(0xFF3E6E1E),
       ),
     'pond' => (
-        meadow: const Color(0xFF7DB85C),
-        light: const Color(0xFF6CBB3E),
-        dark: const Color(0xFF5AAB35),
-        fringe: const Color(0xFF45922A),
+        meadow: const Color(0xFF5EAD69),
+        light: const Color(0xFF3EBB83),
+        dark: const Color(0xFF2CA46C),
+        fringe: const Color(0xFF13695F),
         rail: const Color(0xFFBDB6A8),
       ),
     'road' => (
-        meadow: const Color(0xFF92B85A),
-        light: const Color(0xFF6AB836),
-        dark: const Color(0xFF57A72E),
-        fringe: const Color(0xFF428E24),
+        meadow: const Color(0xFF77A144),
+        light: const Color(0xFF66B85D),
+        dark: const Color(0xFF4AAA56),
+        fringe: const Color(0xFF226E43),
         rail: const Color(0xFFF1EEE8),
       ),
     'barn' => (
-        meadow: const Color(0xFF6FAE4A),
-        light: const Color(0xFF72C63E),
-        dark: const Color(0xFF5EB234),
-        fringe: const Color(0xFF47962A),
+        meadow: const Color(0xFF57905A),
+        light: const Color(0xFF63C884),
+        dark: const Color(0xFF4CAC71),
+        fringe: const Color(0xFF234F54),
         rail: const Color(0xFFA53A2C),
       ),
     _ => (
-        meadow: const Color(0xFF8FC25C),
-        light: const Color(0xFF73BE3A),
-        dark: const Color(0xFF60B130),
-        fringe: const Color(0xFF4B9A26),
+        meadow: const Color(0xFF64A848),
+        light: const Color(0xFF4DB961),
+        dark: const Color(0xFF38A852),
+        fringe: const Color(0xFF18754A),
         rail: const Color(0xFFB98A55),
       ),
   };
 }
 
 /// Paints the hole from above: the meadow, the green's turf (mown in
-/// stripes, its relief lit from the top left), the water, the boosts, the
+/// diamonds, its relief lit from the top left), the water, the boosts, the
 /// rails, the hazards, the tee and the nest. Turned so the hole fills the
 /// picture, the tee low and the nest high where that fits as well.
 class PuttHolePreviewPainter extends CustomPainter {
@@ -159,8 +159,8 @@ class PuttHolePreviewPainter extends CustomPainter {
       ..save()
       ..clipRRect(table);
 
-    // Turf cells: mown stripes a unit wide across the play, lit by the
-    // slope (the light from the picture's top left) and raised by height.
+    // Two crossing mower passes, with the slope lit from the top left.
+    final middle = Color.lerp(look.light, look.dark, 0.5)!;
     final light = (forward - right).normalized(const Vec2(0, 1));
     const cell = 2.0;
     final reach = _Reach(hole);
@@ -170,12 +170,15 @@ class PuttHolePreviewPainter extends CustomPainter {
         final sx = x + cell / 2 - size.width / 2;
         final sy = size.height / 2 - (y + cell / 2);
         final p = centre + right * (sx / scale) + forward * (sy / scale);
-        final stripe = ((p.dot(forward)).floor()).isEven;
+        final leftPass = ((p.x + p.y) / 4).floor().isEven;
+        final rightPass = ((p.x - p.y) / 4).floor().isEven;
         var colour = !reach.at(p)
             ? Color.lerp(look.fringe, look.meadow, 0.4)!
-            : stripe
-                ? look.light
-                : look.dark;
+            : leftPass != rightPass
+                ? middle
+                : leftPass
+                    ? look.light
+                    : look.dark;
         if (hole.hasRelief) {
           final height = hole.groundHeightAt(p);
           final shade =
@@ -341,14 +344,17 @@ class PuttHolePreviewPainter extends CustomPainter {
           Paint()..color = PuttPalette.yolk);
     }
 
-    // The tee: a cream mat with the egg on it.
+    if (hole.feather case final feather?) {
+      paintPuttFeather(
+          canvas, Rect.fromCenter(center: at(feather), width: 20, height: 20));
+    }
+
+    // The tee: a green mat with a cream rim.
     final tee = at(hole.tee);
     final mat = math.max(5.0, unit * 0.55);
     canvas
-      ..drawRRect(
-          RRect.fromRectAndRadius(Rect.fromCircle(center: tee, radius: mat),
-              Radius.circular(mat * 0.35)),
-          Paint()..color = PuttPalette.cream.withValues(alpha: 0.9))
+      ..drawCircle(tee, mat + 1, Paint()..color = PuttPalette.cream)
+      ..drawCircle(tee, mat, Paint()..color = const Color(0xFF075343))
       ..drawOval(
           Rect.fromCenter(center: tee, width: mat * 0.9, height: mat * 1.15),
           Paint()..color = PuttPalette.shell)

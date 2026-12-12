@@ -44,7 +44,7 @@ final CallActivity _descriptor = CallActivity(
 /// differs from the host's does not play (see
 /// [PuttSessionController.outdated]). Bump it on ANY change to the physics
 /// or to a course's data (geometry, boxes, pars, tuning).
-const int puttPhysicsVersion = 3;
+const int puttPhysicsVersion = 4;
 
 /// Every course this build ships, by id, as the engine takes them.
 Map<String, CourseDef> _puttCatalog() => {
@@ -57,7 +57,7 @@ Map<String, CourseDef> _puttCatalog() => {
 /// of them, not only the launch's).
 final int puttCatalogHash = puttCourseHash(_puttCatalog().values.toList());
 
-/// A cheap fingerprint of [courses]: their holes' ids, pars, wall counts
+/// A fingerprint of each hole's id, par, wall count, feather position
 /// and box ids (FNV-1a, the same on every platform). It catches course
 /// data that changed without [puttPhysicsVersion] being bumped.
 int puttCourseHash(List<CourseDef> courses) {
@@ -66,6 +66,9 @@ int puttCourseHash(List<CourseDef> courses) {
     text.write('${course.id}{');
     for (final hole in course.holes) {
       text.write('${hole.id}:${hole.par}:${hole.walls.length}:');
+      if (hole.feather case final at?) {
+        text.write('${at.x.toStringAsFixed(1)},${at.y.toStringAsFixed(1)}:');
+      }
       text.writeAll(hole.boxes.map((box) => box.id), ',');
       text.write(';');
     }
@@ -347,6 +350,7 @@ class PuttSessionController extends ChangeNotifier {
       nameOf: nameOf,
       avatarOf: avatarOf,
     );
+    match!.recordFinish();
     _journalSeq = engine.lastSeq;
     _startTicker();
     notifyListeners();
@@ -470,6 +474,7 @@ class PuttSessionController extends ChangeNotifier {
     final rawEngine = game['engine'];
     if (rawEngine is! Map) return;
     match!.engine.restoreFrom(Map<String, Object?>.from(rawEngine));
+    match!.recordFinish();
     _journalSeq = match!.engine.lastSeq;
     match!.notifyListeners();
   }

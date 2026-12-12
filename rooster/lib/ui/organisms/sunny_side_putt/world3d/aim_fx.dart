@@ -1,10 +1,5 @@
-// The aim and the bursts. The aim is Putt Party's, and it is the same two
-// things for every stroke, on every hole, from the first putt to the last:
-// the pull - a band in the viewer's colour from the egg back to where the
-// slingshot is drawn, a ring at its end - and the row of white chevrons
-// ahead, one per level of the stroke, swinging the harder the putt. Nothing
-// predicts the roll, marks a landing or traces the last putt: what the aim
-// shows never depends on the hole, the power-ups or what came before.
+// The pull, power chevrons and a short sample of the shot ahead.
+// The trail turns gold after a bank and marks a hazard with a red X.
 // The bursts are pooled sprites over a soft disc (splashes, sparkles,
 // suction, poofs, dust, confetti) and a few expanding rings.
 part of '../putt_world3d.dart';
@@ -81,6 +76,20 @@ class _PuttAimView3D {
         ..renderOrder = 5);
     _pulled.add(handle);
 
+    final maps = {
+      for (final mark in PuttGuideMark.values) mark: _guideTexture(mark)
+    };
+    for (var i = 0; i < PuttGuide.maxPoints; i++) {
+      final dot = _Billboard(map: maps[PuttGuideMark.dot], fog: false)
+        ..name = 'guide-dot'
+        ..visible = false
+        ..renderOrder = 5;
+      dot.look.depthTest = false;
+      group.add(dot);
+      _dots.add(dot);
+    }
+    _maps = maps;
+
     // The row: white chevrons over a soft shadow (it reads on light and
     // dark turf alike), the same shape at every power. Transparent like
     // the band, so it sorts after it.
@@ -90,9 +99,9 @@ class _PuttAimView3D {
         _unlit(0xFFFFFF, opacity: 0.99, depthWrite: false, depthTest: false);
     _rowShade = _unlit(_hexOf(PuttPalette.ink),
         opacity: 0.6, depthWrite: false, depthTest: false);
-    final fillGeometry = _triangle(puttChevronLength, puttChevronWidth);
+    final fillGeometry = _chevron(puttChevronLength, puttChevronWidth);
     final shadeGeometry =
-        _triangle(puttChevronLength + 0.12, puttChevronWidth + 0.16);
+        _chevron(puttChevronLength + 0.12, puttChevronWidth + 0.16);
     for (var i = 0; i < puttPowerLevels; i++) {
       final chevron = tjs.Group()
         ..name = 'aim-chevron'
@@ -129,6 +138,71 @@ class _PuttAimView3D {
   late final tjs.MeshBasicMaterial _rowShade;
   final double _eggRadius;
 
+  final List<_Billboard> _dots = [];
+  late final Map<PuttGuideMark, tjs.DataTexture> _maps;
+
+  // Small high-contrast stamps that stay legible from the overview.
+  static tjs.DataTexture _guideTexture(PuttGuideMark mark) {
+    final bitmap = _Bitmap(48, 48);
+    for (var y = 0; y < 48; y++) {
+      for (var x = 0; x < 48; x++) {
+        final dx = (x - 23.5).abs();
+        final dy = (y - 23.5).abs();
+        final r = math.sqrt(dx * dx + dy * dy);
+        final int? color = switch (mark) {
+          PuttGuideMark.dot => r > 22
+              ? null
+              : r > 16
+                  ? 0x264535
+                  : 0xFFFFFF,
+          PuttGuideMark.bank => dx + dy > 23
+              ? null
+              : dx + dy > 18
+                  ? 0x603616
+                  : dx + dy > 13
+                      ? 0xFFFDEA
+                      : 0xFFAB0A,
+          PuttGuideMark.hazard => r > 22
+              ? null
+              : r > 19 || ((dx - dy).abs() < 4 && r < 14)
+                  ? 0xFFFFF7
+                  : 0xE33925,
+        };
+        if (color != null) bitmap.set(x, y, color);
+      }
+    }
+    return bitmap.texture();
+  }
+
+  void _trail(PuttWorldAim aim, _Ground terrain, double floor, double rowEnd) {
+    var count = 0;
+    var banked = false;
+    final points = aim.guide?.points ?? const <PuttGuidePoint>[];
+    for (final p in points) {
+      final dot = p.mark == PuttGuideMark.dot;
+      if (dot && !banked && p.at.distanceTo(aim.origin) <= rowEnd + 0.35)
+        continue;
+      if (count == _dots.length) break;
+      final size = dot ? 0.34 : 0.95;
+      final sprite = _dots[count++];
+      sprite
+        ..visible = true
+        ..position.setValues(
+            p.at.x - aim.origin.x,
+            (p.air ?? terrain.at(p.at)) - floor + (dot ? 0.16 : 0.4),
+            p.at.y - aim.origin.y)
+        ..scale.setValues(size, size, 1);
+      sprite.look
+        ..map = _maps[p.mark]
+        ..color = _lin(dot && banked ? 0xFFDA45 : 0xFFFFFF)
+        ..opacity = dot ? 1 - 0.45 * count / PuttGuide.maxPoints : 1;
+      if (p.mark == PuttGuideMark.bank) banked = true;
+    }
+    for (; count < _dots.length; count++) {
+      _dots[count].visible = false;
+    }
+  }
+
   /// A flat strip from x = 0 to x = -1, [near] wide at 0 and [far] wide
   /// at -1, facing up.
   static tjs.BufferGeometry _strip(double near, double far) {
@@ -145,22 +219,18 @@ class _PuttAimView3D {
       ..setIndex([0, 2, 1, 0, 3, 2]);
   }
 
-  /// A flat triangle pointing +x, [length] long and [width] wide, its base
-  /// at x = 0.
-  static tjs.BufferGeometry _triangle(double length, double width) {
-    // Wound counter-clockwise seen from above, so the face looks up.
+  /// The notched head points along +x, with both halves facing up.
+  static tjs.BufferGeometry _chevron(double length, double width) {
     final positions = <double>[
       0, 0, width / 2, //
       length, 0, 0,
       0, 0, -width / 2,
+      length * 0.38, 0, 0,
     ];
     return tjs.BufferGeometry()
       ..setAttributeFromString(
           'position', tjs.Float32BufferAttribute.fromList(positions, 3, false))
-      ..setAttributeFromString(
-          'normal',
-          tjs.Float32BufferAttribute.fromList(
-              [0, 1, 0, 0, 1, 0, 0, 1, 0], 3, false));
+      ..setIndex([0, 1, 3, 3, 1, 2]);
   }
 
   /// [angle] (the game's, y down) as a turn about y, pitched with the
@@ -221,18 +291,26 @@ class _PuttAimView3D {
     final first = aim.eggRadius * 2.35;
     final pitch = puttChevronPitch * scale;
     _turned.visible = level > 0;
+    var rowEnd = 0.0;
     for (var i = 0; i < _chevrons.length; i++) {
       final chevron = _chevrons[i];
-      chevron.visible = i < level;
-      if (i >= level) continue;
+      final tip = first + i * pitch + puttChevronLength * scale;
+      // Even the softest tap needs a direction. The preview can be
+      // shorter than the shell itself on these very short rolls.
+      final tap = i == 0 &&
+          aim.power <= 0.2 &&
+          (aim.guide?.points
+                  .every((p) => p.mark == PuttGuideMark.dot && p.air == null) ??
+              true);
+      chevron.visible =
+          i < level && (tap || tip <= (aim.guide?.reach ?? double.infinity));
+      if (!chevron.visible) continue;
+      rowEnd = tip;
       chevron
         ..position.x = first + i * pitch
         ..scale.setValues(scale, 1, scale);
     }
-  }
-
-  void dispose() {
-    group.dispose();
+    _trail(aim, terrain, floor, rowEnd);
   }
 }
 

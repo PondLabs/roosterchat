@@ -169,7 +169,15 @@ class _Merged {
   /// pour into a second mesh ([farMesh]) that casts no shadow: they stand
   /// outside the sun's shadow box anyway, and the shadow pass is spared
   /// their vertices.
-  _Merged({this.shadowCenter, this.shadowReach = double.infinity});
+  _Merged(
+      {this.shadowCenter,
+      this.shadowReach = double.infinity,
+      bool indexed = false})
+      : _indices = indexed ? <int>[] : null;
+
+  // Keep the source indices on large scenery batches. Small meshes that
+  // paint individual triangles (the silo, for example) need separate corners.
+  final List<int>? _indices;
 
   final Vec2? shadowCenter;
   final double shadowReach;
@@ -201,7 +209,8 @@ class _Merged {
       final dx = matrix.storage[12] - center.x;
       final dz = matrix.storage[14] - center.y;
       if (dx * dx + dz * dz > shadowReach * shadowReach) {
-        (_farPart ??= _Merged()).add(geometry, matrix, hex,
+        (_farPart ??= _Merged(indexed: _indices != null)).add(
+            geometry, matrix, hex,
             baseShade: baseShade, rand: rand, variation: variation);
         return;
       }
@@ -210,14 +219,20 @@ class _Merged {
     // ride the move (the flat-shaded materials facet in the shader).
     if (geometry.attributes['normal'] == null) geometry.computeVertexNormals();
     geometry.applyMatrix4(matrix);
-    final flat = geometry.index != null ? geometry.toNonIndexed() : geometry;
-    if (!identical(flat, geometry)) geometry.dispose();
-    final position = flat.attributes['position'] as tjs.BufferAttribute;
-    final normal = flat.attributes['normal'] as tjs.BufferAttribute;
-    final count = position.count;
+    final position = geometry.attributes['position'] as tjs.BufferAttribute;
+    final normal = geometry.attributes['normal'] as tjs.BufferAttribute;
+    final source = geometry.index;
+    final count = source?.count ?? position.count;
+    final indices = _indices;
+    if (indices != null) {
+      final offset = _positions.length ~/ 3;
+      for (var i = 0; i < count; i++) {
+        indices.add(offset + (source == null ? i : source.getX(i)!.toInt()));
+      }
+    }
     var minY = double.infinity;
     var maxY = -double.infinity;
-    for (var i = 0; i < count; i++) {
+    for (var i = 0; i < position.count; i++) {
       final y = position.getY(i)!.toDouble();
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
@@ -228,7 +243,10 @@ class _Merged {
       tint = _shade(hex, 1 + (rand.next() * 2 - 1) * variation);
     }
     final base = _lin(tint);
-    for (var i = 0; i < count; i++) {
+    final expand = indices == null ? source : null;
+    final vertices = expand?.count ?? position.count;
+    for (var j = 0; j < vertices; j++) {
+      final i = expand == null ? j : expand.getX(j)!.toInt();
       final x = position.getX(i)!.toDouble();
       final y = position.getY(i)!.toDouble();
       final z = position.getZ(i)!.toDouble();
@@ -241,19 +259,26 @@ class _Merged {
         ..add(normal.getY(i)!.toDouble())
         ..add(normal.getZ(i)!.toDouble());
       final up = (y - minY) / span;
-      final k = baseShade + (1 - baseShade) * math.sqrt(up);
+      // A little cool shade under each piece and warm light on top.
+      // Bake into the existing colours so the effect survives batching.
+      final facing = normal.getY(i)!.toDouble();
+      final sky = (0.5 + 0.5 * facing).clamp(0.0, 1.0);
+      final k = (baseShade + (1 - baseShade) * math.sqrt(up)) *
+          (0.76 + 0.15 * up + 0.18 * sky);
       _colors
         ..add(base.red * k)
         ..add(base.green * k)
-        ..add(base.blue * k);
+        ..add(base.blue * (k + 0.085 * (1 - sky) - 0.03 * sky));
     }
-    flat.dispose();
+    geometry.dispose();
   }
 
   /// The poured geometry; null when nothing was added.
   tjs.BufferGeometry? build() {
     if (isEmpty) return null;
-    return tjs.BufferGeometry()
+    final batch = tjs.BufferGeometry();
+    if (_indices != null) batch.setIndex(_indices);
+    return batch
       ..setAttributeFromString(
           'position', tjs.Float32BufferAttribute.fromList(_positions, 3, false))
       ..setAttributeFromString(
@@ -289,6 +314,112 @@ class _Merged {
       ..receiveShadow = receiveShadow;
   }
 }
+
+/// Rolled hay, with two ties around a soft shoulder and alternating
+/// straw layers on each end. The axis follows the local x direction.
+void _rolledHay(_Merged into, tjs.Matrix4 frame, double r, double length) {
+  final end = length / 2;
+  into.add(
+      _turned([
+        (0.0, -end),
+        (r * 0.88, -end),
+        (r, -end * 0.86),
+        (r, end * 0.86),
+        (r * 0.88, end),
+        (0.0, end)
+      ], sides: 18),
+      _within(frame, _place(0, 0, 0, roll: math.pi / 2)),
+      _Farm.hay,
+      baseShade: 0.58);
+  for (final side in [-1.0, 1.0]) {
+    into.add(
+        tjg.TorusGeometry(r, r * 0.046, 5, 18),
+        _within(frame, _place(side * end * 0.57, 0, 0, yaw: math.pi / 2)),
+        _Farm.strawDark);
+    // One continuous spiral of cut straw, flush with the end of the roll.
+    final points = <double>[];
+    final faces = <int>[];
+    for (var i = 0; i <= 48; i++) {
+      final angle = i * math.pi / 8;
+      for (final width in [0.0, 0.069]) {
+        final radius = r * (0.054 + i * 0.015 + width);
+        points.addAll([math.cos(angle) * radius, math.sin(angle) * radius, 0]);
+      }
+      final j = i * 2;
+      if (i > 0) faces.addAll([j - 2, j - 1, j, j, j - 1, j + 1]);
+    }
+    final spiral = tjs.BufferGeometry()
+      ..setAttributeFromString(
+          'position', tjs.Float32BufferAttribute.fromList(points, 3, false))
+      ..setIndex(faces);
+    into.add(
+        spiral,
+        _within(frame,
+            _place(side * (end + r * 0.025), 0, 0, yaw: side * math.pi / 2)),
+        _Farm.hayDark);
+  }
+}
+
+/// A water lily with a raised heart and overlapping open petals.
+void _lilyFlower(_Merged into, tjs.Matrix4 frame, double scale) {
+  for (var i = 0; i < 8; i++) {
+    final a = i * math.pi / 4;
+    into.add(
+        _softBall(),
+        _within(
+            frame,
+            _place(0.204 * scale * math.cos(a), 0.109 * scale,
+                0.204 * scale * math.sin(a),
+                yaw: -a,
+                roll: i.isEven ? 0.3 : 0.59,
+                sx: 0.245 * scale,
+                sy: 0.09 * scale,
+                sz: 0.125 * scale)),
+        i.isEven ? _Farm.flowerPink : 0xFFE2E1);
+  }
+  into.add(_softBall(0.146 * scale),
+      _within(frame, _place(0, 0.147 * scale, 0)), 0xFFCB42);
+}
+
+/// A box with a narrow round over. The centre of each face stays flat.
+/// Project its border onto the edges of an inset box, then push it back
+/// out along the shared normals. Keep the original extents and UV seams.
+tjs.BufferGeometry _bevelBox(double width, double height, double depth,
+    {double bevel = 0.08}) {
+  final radius =
+      math.min(bevel, 0.46 * math.min(width, math.min(height, depth)));
+  if (radius <= 0) return tjs.BoxGeometry(width, height, depth);
+  final box = tjs.BoxGeometry(width, height, depth, 3, 3, 3);
+  final points = box.attributes['position'] as tjs.BufferAttribute;
+  final normals = box.attributes['normal'] as tjs.BufferAttribute;
+  final uv = box.attributes['uv'] as tjs.BufferAttribute;
+  for (var i = 0; i < points.count; i++) {
+    final x = points.getX(i)!.toDouble();
+    final y = points.getY(i)!.toDouble();
+    final z = points.getZ(i)!.toDouble();
+    final nx = x.abs() > width / 3 ? x.sign : 0.0;
+    final ny = y.abs() > height / 3 ? y.sign : 0.0;
+    final nz = z.abs() > depth / 3 ? z.sign : 0.0;
+    final inv = 1 / math.sqrt(nx * nx + ny * ny + nz * nz);
+    final px = x.sign * (width / 2 - radius) + radius * nx * inv;
+    final py = y.sign * (height / 2 - radius) + radius * ny * inv;
+    final pz = z.sign * (depth / 2 - radius) + radius * nz * inv;
+    final side = normals.getX(i) != 0;
+    final lid = normals.getY(i) != 0;
+    final u = side ? pz.abs() / depth : px.abs() / width;
+    final v = lid ? pz.abs() / depth : py.abs() / height;
+    uv.setXY(i, 0.5 + (uv.getX(i)! < 0.5 ? -u : u),
+        0.5 + (uv.getY(i)! < 0.5 ? -v : v));
+    points.setXYZ(i, px, py, pz);
+    normals.setXYZ(i, nx * inv, ny * inv, nz * inv);
+  }
+  return box;
+}
+
+/// Turn a bottom-to-top profile of (radius, height) around the y axis.
+tjs.BufferGeometry _turned(List<(double, double)> profile, {int sides = 24}) =>
+    tjg.LatheGeometry([for (final (r, y) in profile) tjs.Vector2(r, y)],
+        segments: sides);
 
 /// [geometry] (a polyhedron round its origin, its own faces' normals) with
 /// every normal pointing out from the middle: in a smooth-shaded mesh a
@@ -694,11 +825,18 @@ tjs.DataTexture _woodGrainTexture() {
   ];
   for (var y = 0; y < bitmap.height; y++) {
     for (var x = 0; x < bitmap.width; x++) {
-      var v = 0.86 + 0.08 * _noise2(x / 9, y / 3, 3);
+      final dx = (x - 48) / 12;
+      final dy = (y - 19) / 3.8;
+      final knot = dx * dx + dy * dy;
+      final warp = math.sin(x * math.pi / 64) * 0.65 + dy * 1.8 / (0.46 + knot);
+      var v = 0.885 +
+          0.075 * _noise2(x / 9, (y + warp) / 3, 3) +
+          0.028 * math.sin((y + warp) * math.pi / 2);
+      if (knot < 1) v -= (1 - knot) * (0.13 + 0.072 * math.cos(knot * 11));
       for (final (row, width, phase) in streaks) {
-        final wave = row + math.sin(x / 13 + phase) * 1.4;
+        final wave = row + math.sin(x * math.pi / 64 + phase) * 1.2 + warp;
         final d = (y - wave).abs();
-        if (d < width) v -= 0.045 * (1 - d / width);
+        if (d < width) v -= 0.083 * (1 - d / width);
       }
       // A plank seam once per tile.
       if (x == 0 || x == 127) v -= 0.1;

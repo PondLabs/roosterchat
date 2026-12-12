@@ -115,7 +115,7 @@ void main() {
       }
     });
 
-    test('a one-chevron tap holds still, however long it is held', () {
+    test('the two lowest levels hold still, however long it is held', () {
       final aim = AimController(wobbleAmplitude: 0.12);
       for (var t = 0.0; t <= 6; t += 1.0 / 60) {
         expect(aim.visualWobble(t, power: AimController.steadyPower), 0);
@@ -128,7 +128,7 @@ void main() {
       double reach(double power) => aim.visualWobble(quarter, power: power);
       var previous = 0.0;
       var step = 0.0;
-      for (var level = 2; level <= 8; level++) {
+      for (var level = 3; level <= 8; level++) {
         final now = reach(level / 8);
         expect(now, greaterThan(previous), reason: 'level $level');
         // Each step wider than the last: a hard putt is the hard one.

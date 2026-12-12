@@ -52,6 +52,7 @@ import 'package:rooster/client/components/sunny_side_putt/core/vec.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/course_kit.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/sunny_side_putt_courses.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_match.dart';
+import 'package:rooster/ui/organisms/sunny_side_putt/putt_records.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_session.dart'
     show puttLaunchPowerUps;
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_targeting.dart'
@@ -212,6 +213,7 @@ class _PuttDemoPageState extends State<PuttDemoPage> {
     final played =
         CourseDef(id: course.id, holes: [for (final hole in _holes) hole.hole]);
     match = PuttMatch(
+      records: PuttRecords.inMemory(),
       config: PuttConfig(
         mode: GameMode.casual,
         courses: [played],

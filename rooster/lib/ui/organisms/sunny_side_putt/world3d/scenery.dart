@@ -340,16 +340,17 @@ class _Scenery {
   /// (the seeded scatter draws in that order).
   List<void Function()> buildSteps(tjs.Group group) {
     late final int stoneVertices;
+    late final tjs.Mesh meadow;
     int? cornPlanted;
     // What stands beyond the sun's shadow box casts no shadow (see
     // `_aimSun`: the box reaches span * 0.62 + 12 round the green).
-    final props =
-        _Merged(shadowCenter: _b.center, shadowReach: _span * 0.62 + 16);
-    final small = _Merged();
+    final props = _Merged(
+        shadowCenter: _b.center, shadowReach: _span * 0.62 + 16, indexed: true);
+    final small = _Merged(indexed: true);
     // The plants and the stones, smooth-shaded; their far ones in a mesh
     // of their own that casts no shadow.
-    final soft =
-        _Merged(shadowCenter: _b.center, shadowReach: _span * 0.62 + 16);
+    final soft = _Merged(
+        shadowCenter: _b.center, shadowReach: _span * 0.62 + 16, indexed: true);
     final kind = theme.kind;
     // The far side (the game's north, -z) carries the farm's landmarks;
     // where they stand depends on the course's corner of the farm.
@@ -406,7 +407,8 @@ class _Scenery {
 
     return [
       () {
-        group.add(_meadow());
+        meadow = _meadow();
+        group.add(meadow);
       },
       () {
         switch (kind) {
@@ -484,16 +486,26 @@ class _Scenery {
         _scarecrow(props, _scarecrowAt);
       },
       () {
+        // By now the seeded scatter has placed every tree, rock and bed.
+        for (final (_, at, size) in [..._stood, ..._grown, ..._bedGrown]) {
+          _shadeAt(at, size * 1.6);
+        }
+        _shadeAt(hostAt, 2.35);
+        if (hasBarn) _shadeAt(barnAt, 10 * barnScale);
+        if (hasMill) _shadeAt(millAt, 4.2);
+        if (kind == _ThemeKind.coop) _shadeAt(henHouseAt, 4.8);
+        meadow.material!.map!.needsUpdate = true;
         group.userData['plant vertices'] = soft.vertexCount - stoneVertices;
         final softMesh = soft.mesh('farm-soft', flat: false);
         if (softMesh != null) group.add(softMesh);
         final softFar = soft.farMesh('farm-soft-far', flat: false);
         if (softFar != null) group.add(softFar);
-        final propsMesh = props.mesh('farm-props');
+        final propsMesh = props.mesh('farm-props', flat: false);
         if (propsMesh != null) group.add(propsMesh);
-        final farMesh = props.farMesh('farm-props-far');
+        final farMesh = props.farMesh('farm-props-far', flat: false);
         if (farMesh != null) group.add(farMesh);
-        final smallMesh = small.mesh('farm-small', castShadow: false);
+        final smallMesh =
+            small.mesh('farm-small', castShadow: false, flat: false);
         if (smallMesh != null) group.add(smallMesh);
       },
       () {
@@ -715,6 +727,33 @@ class _Scenery {
     return _ground + y;
   }
 
+  // Small contact shadows on the meadow keep props grounded beyond the
+  // moving sun's shadow box. The white border clamps to unshaded grass.
+  static const _shadeSize = 384;
+  late final _shadeMap = _Bitmap(_shadeSize, _shadeSize)..fill(0xFFFFFF);
+  double get _shadeSpan => _span + 136;
+
+  void _shadeAt(Vec2 at, double radius) {
+    final unit = _shadeSize / _shadeSpan;
+    final dx = (at.x - _b.center.x) * unit + _shadeSize / 2;
+    final dz = (_b.center.y - at.y) * unit + _shadeSize / 2;
+    final r = math.max(1.5, radius * unit);
+    final left = math.max(1, (dx - r).floor());
+    final right = math.min(_shadeSize - 1, (dx + r).ceil());
+    final top = math.max(1, (dz - r).floor());
+    final bottom = math.min(_shadeSize - 1, (dz + r).ceil());
+    for (var row = top; row < bottom; row++) {
+      final y = (row + 0.5 - dz) / r;
+      for (var col = left; col < right; col++) {
+        final x = (col + 0.5 - dx) / r;
+        final falloff = 1 - x * x - y * y;
+        if (falloff > 0) {
+          _shadeMap.blend(col, row, 0x607576, 0.67 * falloff * falloff);
+        }
+      }
+    }
+  }
+
   tjs.Mesh _meadow() {
     final geometry = tjs.PlaneGeometry(
         _meadowSize, _meadowSize, _meadowSegments, _meadowSegments)
@@ -722,6 +761,7 @@ class _Scenery {
     final position = geometry.attributes['position'] as tjs.BufferAttribute;
     final colors = Float32List(position.count * 3);
     final seed = _seedOf('${hole.id}/meadow');
+    final uv = geometry.attributes['uv'] as tjs.BufferAttribute;
     final center = _b.center;
     final flatReach = _span * 0.7 + 34;
     const n = _meadowSegments + 1;
@@ -737,6 +777,7 @@ class _Scenery {
       final row = ((lz + _meadowSize / 2) / cell).round().clamp(0, n - 1);
       final y = _meadowHeights[row * n + col];
       position.setXYZ(i, lx, y, lz);
+      uv.setXY(i, 0.5 + lx / _shadeSpan, 0.5 - lz / _shadeSpan);
       // Patches of deep and dry grass; the far hills paler.
       final patch = _fbm(x * 0.018, z * 0.018, seed + 5);
       var hex = patch < 0.42
@@ -756,6 +797,7 @@ class _Scenery {
       geometry,
       tjs.MeshStandardMaterial({
         tjs.MaterialProperty.vertexColors: true,
+        tjs.MaterialProperty.map: _shadeMap.texture(),
         tjs.MaterialProperty.roughness: 1.0,
         tjs.MaterialProperty.metalness: 0.0,
       }),
@@ -853,6 +895,7 @@ class _Scenery {
       if (blocked(at.x, at.y)) continue;
       final scale = _rand.range(0.85, 1.55) *
           (1 + (_clearance(at.x, at.y) / 120).clamp(0.0, 0.5));
+      _shadeAt(at, scale * 3.35);
       if (_rand.chance(0.32)) {
         _pine(into, at, scale);
       } else {
@@ -909,60 +952,90 @@ class _Scenery {
   }
 
   void _oak(_Merged into, Vec2 at, double scale) {
-    final trunkHeight = 2.4 * scale;
+    final base = _meadowY(at.x, at.y);
+    final trunkHeight = 2.5 * scale;
     into.add(
-      tjg.CylinderGeometry(0.28 * scale, 0.42 * scale, trunkHeight, 7),
-      _place(at.x, _ground + trunkHeight / 2, at.y),
+      _turned(const [(0.61, -0.22), (0.39, 0.32), (0.29, 1.7), (0.21, 3.2)],
+          sides: 8),
+      _place(at.x, base, at.y, sx: scale, sy: scale, sz: scale),
       _Farm.trunk,
-      baseShade: 0.7,
+      baseShade: 0.52,
     );
     final autumn = _rand.chance(0.12);
-    final leaves = [_Farm.leafA, _Farm.leafB, _Farm.leafC];
+    final leaves = theme.kind == _ThemeKind.barn
+        ? const [0xC76B2C, 0xE3A332, 0x9B522C]
+        : const [0x5AA836, 0x89C842, 0x34874A];
     final puffs = 3 + _rand.below(3);
     for (var p = 0; p < puffs; p++) {
       final angle = p / puffs * math.pi * 2 + _rand.range(0, 1);
       final reach = p == 0 ? 0.0 : _rand.range(0.8, 1.4) * scale;
       final r = _rand.range(1.3, 1.9) * scale;
-      into.add(
-        tjg.IcosahedronGeometry(1, 1),
-        _place(
-          at.x + math.cos(angle) * reach,
-          _ground + trunkHeight + r * 0.75 + (p == 0 ? r * 0.35 : 0),
-          at.y + math.sin(angle) * reach,
-          yaw: _rand.range(0, 6.28),
-          sx: r,
-          sy: r * 0.9,
-          sz: r,
-        ),
-        autumn && p.isOdd ? _Farm.leafAutumn : leaves[_rand.below(3)],
-        baseShade: 0.62,
-        rand: _rand,
-        variation: 0.08,
-      );
+      final x = at.x + math.cos(angle) * reach;
+      final z = at.y + math.sin(angle) * reach;
+      final y = base + trunkHeight + r * (p == 0 ? 1.23 : 0.66);
+      if (p > 0) {
+        into.add(
+            tjg.CylinderGeometry(0.12 * scale, 0.19 * scale, scale * 1.92, 6),
+            _place((x + at.x) / 2, base + scale * 2.12, (z + at.y) / 2,
+                yaw: -angle, roll: -0.66),
+            _Farm.trunk,
+            baseShade: 0.72);
+      }
+      final yaw = _rand.range(0, 6.28);
+      final color =
+          autumn && p.isOdd ? _Farm.leafAutumn : leaves[_rand.below(3)];
+      into.add(_leafCluster(ripple: 0.105),
+          _place(x, y, z, yaw: yaw, sx: r, sy: r * 0.99, sz: r), color,
+          baseShade: 0.5, rand: _rand, variation: 0.08);
+      // Sunlit leaf clusters break up the silhouette of nearby crowns.
+      if (_clearance(at.x, at.y) < 43) {
+        for (var j = 0; j < 3; j++) {
+          final a = yaw + j * 2.1;
+          into.add(
+              _softBall(r * 0.515),
+              _place(x + r * 0.53 * math.cos(a), y + r * (0.46 + 0.09 * j),
+                  z + r * 0.53 * math.sin(a),
+                  yaw: a, sx: 1.23, sy: 0.89),
+              _mix(color, 0xEFEB68, 0.13),
+              baseShade: 0.58);
+        }
+      }
     }
   }
 
   void _pine(_Merged into, Vec2 at, double scale) {
-    final trunkHeight = 1.6 * scale;
-    into.add(
-      tjg.CylinderGeometry(0.22 * scale, 0.32 * scale, trunkHeight, 6),
-      _place(at.x, _ground + trunkHeight / 2, at.y),
-      _Farm.trunk,
-      baseShade: 0.7,
-    );
-    var y = _ground + trunkHeight;
+    final base = _meadowY(at.x, at.y);
+    into.add(tjg.CylinderGeometry(0.21 * scale, 0.36 * scale, 2.25 * scale, 8),
+        _place(at.x, base + scale * 0.96, at.y), _Farm.trunk,
+        baseShade: 0.55);
+    var y = base + 1.42 * scale;
     for (var tier = 0; tier < 3; tier++) {
-      final r = (2.1 - tier * 0.5) * scale;
-      final h = (2.4 - tier * 0.3) * scale;
+      final r = (2.1 - tier * 0.49) * scale;
+      final h = (2.6 - tier * 0.24) * scale;
+      final boughs = _turned(const [
+        (0.0, 0.08),
+        (0.8, 0.0),
+        (1.0, 0.07),
+        (0.72, 0.32),
+        (0.32, 0.72),
+        (0.0, 1.0)
+      ], sides: 12);
+      final p = boughs.attributes['position'] as tjs.BufferAttribute;
+      for (var i = 0; i < p.count; i++) {
+        final x = p.getX(i)!.toDouble(), z = p.getZ(i)!.toDouble();
+        final y = p.getY(i)!.toDouble();
+        final drape = math.cos(6 * math.atan2(x, z)) * (x * x + z * z);
+        p.setXYZ(i, x * (1 + 0.09 * drape), y - 0.067 * drape,
+            z * (1 + 0.09 * drape));
+      }
       into.add(
-        tjg.ConeGeometry(r, h, 7),
-        _place(at.x, y + h / 2, at.y, yaw: _rand.range(0, 6.28)),
-        _Farm.leafC,
-        baseShade: 0.55,
-        rand: _rand,
-        variation: 0.1,
-      );
-      y += h * 0.55;
+          boughs,
+          _place(at.x, y, at.y, yaw: _rand.range(0, 6.28), sx: r, sy: h, sz: r),
+          const [0x21634A, 0x30834F, 0x56A64F][tier],
+          baseShade: 0.56,
+          rand: _rand,
+          variation: 0.1);
+      y += h * 0.52;
     }
   }
 
@@ -971,9 +1044,10 @@ class _Scenery {
       final at = _spotAround(minClear: 2, maxClear: 40);
       if (at == null || blocked(at.x, at.y)) continue;
       final r = _rand.range(0.3, 0.9);
+      _shadeAt(at, r * 1.8);
       into.add(
         _lumpyStone(_rand, detail: 1, lumps: 0.16),
-        _place(at.x, _ground + r * 0.3, at.y,
+        _place(at.x, _meadowY(at.x, at.y) + r * 0.3, at.y,
             yaw: _rand.range(0, 6.28),
             tilt: _rand.range(-0.3, 0.3),
             sx: r * 1.2,
@@ -1046,22 +1120,9 @@ class _Scenery {
       if (at == null || blocked(at.x, at.y)) continue;
       final r = _rand.range(0.8, 1.05);
       final yaw = _rand.range(0, 6.28);
-      into.add(
-        tjg.CylinderGeometry(r, r, r * 1.7, 18, 2),
-        _place(at.x, _ground + r, at.y, yaw: yaw, roll: math.pi / 2),
-        _Farm.hay,
-        baseShade: 0.72,
-      );
-      for (final side in [-1.0, 1.0]) {
-        final ox = math.cos(-yaw) * side * (r * 0.86);
-        final oz = math.sin(-yaw) * side * (r * 0.86);
-        into.add(
-          tjg.CylinderGeometry(r * 0.9, r * 0.9, 0.04, 18),
-          _place(at.x + ox, _ground + r, at.y + oz,
-              yaw: yaw, roll: math.pi / 2),
-          _Farm.hayDark,
-        );
-      }
+      _shadeAt(at, r * 2.15);
+      _rolledHay(into, _place(at.x, _meadowY(at.x, at.y) + r, at.y, yaw: yaw),
+          r, 1.7 * r);
     }
   }
 
@@ -1085,14 +1146,26 @@ class _Scenery {
         final x = center.x + _rand.range(-3.2, 3.2);
         final z = center.y + _rand.range(-3.2, 3.2);
         if (_clearance(x, z) < 1.0 || blocked(x, z)) continue;
-        final h = _rand.range(0.28, 0.5);
-        into.add(tjs.BoxGeometry(0.04, h, 0.04), _place(x, _ground + h / 2, z),
-            _Farm.leafC);
-        into.add(
-          tjg.IcosahedronGeometry(_rand.range(0.1, 0.16), 0),
-          _place(x, _ground + h, z, sy: 0.6),
-          head,
-        );
+        final h = _rand.range(0.31, 0.55);
+        final base = _meadowY(x, z);
+        final size = _rand.range(0.13, 0.21);
+        into.add(tjg.CylinderGeometry(0.018, 0.025, h, 4, 1, true),
+            _place(x, base + h / 2, z), _Farm.leafC);
+        for (var petal = 0; petal < 5; petal++) {
+          final a = petal * 2 * math.pi / 5 + x;
+          into.add(
+              _softLeaf(),
+              _place(x + math.cos(a) * size * 0.6, base + h,
+                  z + math.sin(a) * size * 0.6,
+                  yaw: -a,
+                  roll: 0.24,
+                  sx: size * 0.71,
+                  sy: size * 0.26,
+                  sz: size * 0.48),
+              head);
+        }
+        into.add(_softBall(size * 0.44), _place(x, base + h + size * 0.14, z),
+            head == _Farm.flowerYolk ? _Farm.hayDark : 0xFFCF28);
       }
     }
     // Tufts: three blades each, darker than the meadow.
@@ -1138,6 +1211,22 @@ class _Scenery {
 
   // ---- the barn ------------------------------------------------------------------------
 
+  /// Painted window frame with recessed glass, a crossbar and a deep sill.
+  /// Local +z points out of the wall.
+  void _window(_Merged into, tjs.Matrix4 wall, {bool lit = false}) {
+    into
+      ..add(_bevelBox(1.48, 1.35, 0.14, bevel: 0.045), wall, _Farm.trim)
+      ..add(tjs.BoxGeometry(1.19, 1.06, 0.064),
+          _within(wall, _place(0, 0, 0.08)), lit ? 0xFFCA5C : 0x37768B,
+          baseShade: 0.49)
+      ..add(tjs.BoxGeometry(0.07, 1.12, 0.08),
+          _within(wall, _place(0, 0, 0.124)), _Farm.trim)
+      ..add(tjs.BoxGeometry(1.23, 0.065, 0.08),
+          _within(wall, _place(0, 0, 0.126)), _Farm.trim)
+      ..add(tjs.BoxGeometry(1.64, 0.14, 0.33),
+          _within(wall, _place(0, -0.69, 0.06)), _Farm.wood);
+  }
+
   /// The red barn with cream trim, its X-braced doors facing the green, a
   /// hay loft and the silo beside it.
   void _barn(_Merged into, Vec2 at, {double scale = 1}) {
@@ -1148,12 +1237,34 @@ class _Scenery {
     final x = at.x;
     final z = at.y;
     final base = _ground;
-    into.add(tjs.BoxGeometry(width, wallHeight, depth),
+    into.add(_bevelBox(width, wallHeight, depth),
         _place(x, base + wallHeight / 2, z), _Farm.barnRed,
         baseShade: 0.8);
     // The gable: a prism under the roof slabs.
     into.add(_prism(width, roofHeight, depth), _place(x, base + wallHeight, z),
         _Farm.barnRed);
+    // Raised battens along the siding and windows on both long walls.
+    for (final side in [-1.0, 1.0]) {
+      final wx = x + side * width / 2;
+      for (var i = -5; i <= 5; i++) {
+        into.add(tjs.BoxGeometry(0.09, wallHeight, 0.12),
+            _place(wx, base + wallHeight / 2, z + depth * i / 11), 0xAB271E);
+      }
+      for (final slot in [-0.22, 0.22]) {
+        _window(
+            into,
+            _place(
+                wx + side * 0.088, base + wallHeight * 0.59, z + depth * slot,
+                yaw: side * math.pi / 2, sx: 1.4 * scale, sy: 1.4 * scale),
+            lit: theme.kind == _ThemeKind.barn);
+      }
+      for (var i = 3; i <= 6; i++) {
+        into.add(
+            tjs.BoxGeometry(0.1, wallHeight, 0.085),
+            _place(x + i * side * scale, base + wallHeight / 2, z + depth / 2),
+            0xA63226);
+      }
+    }
     // Roof slabs, overhanging.
     final half = width / 2 + 0.5;
     final slope = math.atan2(roofHeight, width / 2);
@@ -1169,6 +1280,17 @@ class _Scenery {
         ),
         _Farm.roof,
       );
+    }
+    for (final side in [-1.0, 1.0]) {
+      final roof = _place(
+          x + side * half / 2, base + wallHeight + roofHeight / 2 + 0.2, z,
+          roll: -side * slope);
+      for (var seam = -4; seam <= 4; seam++) {
+        into.add(tjs.BoxGeometry(slabLength, 0.08, 0.09),
+            _within(roof, _place(0, 0.185, seam * depth / 8)), _Farm.roofDark);
+      }
+      into.add(tjs.BoxGeometry(slabLength, 0.35, 0.15),
+          _within(roof, _place(0, 0, depth / 2 + 0.62)), _Farm.trim);
     }
     // Ridge cap.
     into.add(tjs.BoxGeometry(0.5, 0.3, depth + 1.3),
@@ -1275,7 +1397,11 @@ class _Scenery {
       ..add(tjs.BoxGeometry(1.2, 2.0, 0.2), _place(0, 1.0, 2.1), _Farm.roofDark)
       ..add(tjs.BoxGeometry(0.9, 0.9, 0.2), _place(0, 6.5, 1.75), 0x5B87A8)
       ..add(tjs.BoxGeometry(0.9, 0.9, 0.2), _place(0, 9.0, 1.55), 0x5B87A8);
-    group.add(tower.mesh('windmill-tower')!);
+    for (final (y, r) in const [(0.25, 2.44), (4.7, 2.12), (10.92, 1.93)]) {
+      tower.add(tjg.CylinderGeometry(r, r + 0.05, 0.24, 18), _place(0, y, 0),
+          _Farm.barnRedDark);
+    }
+    group.add(tower.mesh('windmill-tower', flat: false)!);
     final hub = tjs.Group()
       ..name = 'windmill-sails'
       ..position.setValues(0, 10.6, 2.1);
@@ -1285,6 +1411,13 @@ class _Scenery {
     for (var blade = 0; blade < 4; blade++) {
       final angle = blade * math.pi / 2;
       final reach = 3.4;
+      for (var rib = 0; rib < 5; rib++) {
+        sails.add(
+            tjs.BoxGeometry(1.54, 0.096, 0.074),
+            _within(_place(0, 0, 0, roll: angle),
+                _place(0.8, 1.53 + rib * 1.135, 0.089)),
+            rib == 4 ? _Farm.barnRed : _Farm.wood);
+      }
       sails.add(
         tjs.BoxGeometry(0.22, 6.2, 0.12),
         _place(0, 0, 0, roll: angle)
@@ -1352,7 +1485,7 @@ class _Scenery {
 
     for (final light in [false, true]) {
       breath.add(built('host-body', (into) => _roosterBody(into, light: light),
-          light: light, ink: 0.09));
+          light: light, ink: 0.068));
     }
     // The wings hang from the shoulders on their own pivots: they flap
     // when he cheers.
@@ -1364,7 +1497,7 @@ class _Scenery {
       for (final light in [false, true]) {
         shoulder.add(built('host-wing-feathers',
             (into) => _roosterWing(into, side, light: light),
-            light: light, ink: 0.07));
+            light: light, ink: 0.046));
       }
       breath.add(shoulder);
       wings.add((shoulder, side));
@@ -1392,15 +1525,19 @@ class _Scenery {
         face.add(tjs.SphereGeometry(lr, n(14, 8), n(10, 6)),
             _place(lx, ly, 0, sz: 0.62), comb);
       }
-      face.add(tjg.ConeGeometry(0.42, 1.05, n(12, 8)),
-          _place(1.45, -0.12, 0, roll: -math.pi / 2), yolk);
+      _bill(face, _place(1.02, -0.08, 0), 1.13, 0.98, yolk, small: light);
       face.add(tjs.SphereGeometry(0.42, n(12, 8), n(10, 6)),
           _place(1.0, -0.95, 0, sx: 0.8, sy: 1.25, sz: 0.6), comb);
       for (final side in [-1.0, 1.0]) {
-        face.add(tjs.SphereGeometry(0.2, n(10, 6), n(8, 5)),
-            _place(0.55, 0.28, side * 1.02), ink);
-        face.add(tjs.SphereGeometry(0.07, n(8, 5), n(6, 4)),
-            _place(0.62, 0.36, side * 1.17), white);
+        face.add(tjs.SphereGeometry(0.26, n(14, 7), n(10, 5)),
+            _place(0.76, 0.23, side * 0.995, sy: 1.14), ink);
+        face.add(tjs.SphereGeometry(0.096, n(9, 5), n(7, 4)),
+            _place(0.89, 0.34, side * 1.19), white);
+        face.add(
+            tjs.SphereGeometry(0.21, n(12, 6), n(7, 4)),
+            _place(0.82, -0.21, side * 0.97,
+                yaw: side * 0.58, sy: 0.58, sz: 0.22),
+            0xFF9674);
       }
       // Headphones: the band over the crown, a cup on each cheek.
       face.add(tjg.TorusGeometry(1.42, 0.15, n(8, 5), n(28, 16), math.pi),
@@ -1408,8 +1545,10 @@ class _Scenery {
       for (final side in [-1.0, 1.0]) {
         face.add(tjg.CylinderGeometry(0.62, 0.62, 0.42, n(20, 12)),
             _place(-0.2, 0.02, side * 1.32, tilt: math.pi / 2), ink);
-        face.add(tjg.TorusGeometry(0.42, 0.08, n(6, 4), n(20, 12)),
+        face.add(tjg.TorusGeometry(0.46, 0.095, n(7, 4), n(22, 12)),
             _place(-0.2, 0.02, side * 1.55), comb);
+        face.add(tjs.SphereGeometry(0.28, n(12, 6), n(8, 4)),
+            _place(-0.2, 0.02, side * 1.54, sz: 0.36), yolk);
       }
     }
 
@@ -1419,7 +1558,7 @@ class _Scenery {
       final hostFace = face.mesh(light ? 'host-face-light' : 'host-face',
           flat: false, roughness: 0.7)!
         ..visible = !light;
-      _inkOutline(hostFace, 0.07);
+      _inkOutline(hostFace, 0.047);
       head.add(hostFace);
     }
     breath.add(head);
@@ -1586,6 +1725,22 @@ class _Scenery {
     final base = _ground;
     into.add(tjs.BoxGeometry(5.2, 3.2, 4.0), _place(x, base + 1.9, z), 0xF3E5CC,
         baseShade: 0.78);
+    // The west window overlooks the green. Leave the east side clear
+    // for the nesting boxes.
+    final wall = _place(x - 2.62, base + 2.24, z, yaw: -math.pi / 2);
+    _window(into, wall);
+    for (final shutter in [-1.0, 1.0]) {
+      into.add(_bevelBox(0.44, 1.38, 0.152, bevel: 0.035),
+          _within(wall, _place(shutter * 0.99, 0, 0)), _Farm.barnRed);
+    }
+    into.add(_bevelBox(1.56, 0.32, 0.42), _within(wall, _place(0, -0.92, 0.16)),
+        _Farm.wood);
+    for (var i = -2; i <= 2; i++) {
+      into.add(_softBall(0.198), _within(wall, _place(i * 0.29, -0.69, 0.32)),
+          _Farm.leafC);
+      into.add(_softBall(0.115), _within(wall, _place(i * 0.29, -0.58, 0.434)),
+          i.isEven ? _Farm.flowerYolk : _Farm.flowerRed);
+    }
     // Stilts lift it off the grass.
     for (final (sx, sz) in const [
       (-2.3, -1.7),
@@ -1604,6 +1759,15 @@ class _Scenery {
           tjs.BoxGeometry(slab, 0.22, 4.9),
           _place(x + side * 1.45, base + 4.55, z, roll: -side * slope),
           _Farm.barnRedDark);
+    }
+    for (var i = -3; i <= 3; i++) {
+      for (final side in [-1.0, 1.0]) {
+        into.add(
+            tjs.BoxGeometry(slab, 0.085, 0.092),
+            _place(x + side * 1.45, base + 4.71, z + i * 0.69,
+                roll: -side * slope),
+            0xBC4232);
+      }
     }
     // The door toward the green, its ramp down to the yard.
     final front = z + 2.02;
@@ -1757,10 +1921,10 @@ class _Scenery {
         final phi = (i + ring * 0.5) / petals * math.pi * 2;
         final reach = disc + 0.24 - ring * 0.04;
         into.add(
-          tjg.ConeGeometry(0.12, 0.52, 4),
+          _softBall(0.138),
           onHead(
               math.cos(phi) * reach, math.sin(phi) * reach, -0.02 - ring * 0.03,
-              roll: phi - math.pi / 2, sz: 0.28),
+              roll: phi - math.pi / 2, sy: 1.97, sz: 0.44),
           ring == 0 ? 0xFFC928 : 0xF5A51C,
         );
       }
@@ -1947,10 +2111,12 @@ class _Scenery {
       final h = base + height * (0.16 + k * 0.72);
       final length = (1.35 - k * 0.55) * scale;
       into.add(
-        tjs.BoxGeometry(length, 0.03, 0.26 - k * 0.08),
-        _place(at.x + math.cos(yaw) * length * 0.42, h,
-            at.y - math.sin(yaw) * length * 0.42,
-            yaw: yaw, roll: -0.35 - (1 - k) * 0.45),
+        far ? _softLeaf() : _cornBlade(length, 0.41 - k * 0.14),
+        far
+            ? _place(at.x + math.cos(yaw) * length * 0.44, h,
+                at.y - math.sin(yaw) * length * 0.44,
+                yaw: yaw, roll: -0.32, sx: length * 0.52, sy: 0.054, sz: 0.18)
+            : _place(at.x, h, at.y, yaw: yaw, roll: 0.38 * k - 0.23),
         green(leaf.isEven ? 0x4F8F2E : 0x6FAE3E),
       );
     }
@@ -1982,11 +2148,11 @@ class _Scenery {
         _place(at.x, base + 2.1, at.y), _Farm.trunk);
     into.add(tjg.CylinderGeometry(0.08, 0.08, 3.0, 6),
         _place(at.x, base + 3.0, at.y, roll: math.pi / 2), _Farm.trunk);
-    into.add(tjs.BoxGeometry(1.2, 1.4, 0.6), _place(at.x, base + 2.55, at.y),
-        0x3E73B5,
+    into.add(_bevelBox(1.2, 1.4, 0.6, bevel: 0.2),
+        _place(at.x, base + 2.55, at.y), 0x3E73B5,
         baseShade: 0.8);
     for (final side in [-1.0, 1.0]) {
-      into.add(tjs.BoxGeometry(0.95, 0.4, 0.42),
+      into.add(_bevelBox(0.95, 0.4, 0.42, bevel: 0.125),
           _place(at.x + side * 1.0, base + 3.0, at.y), 0xC4453A);
       into.add(
           tjg.ConeGeometry(0.16, 0.4, 5),
@@ -2000,6 +2166,18 @@ class _Scenery {
         _place(at.x, base + 4.08, at.y), _Farm.straw);
     into.add(tjg.CylinderGeometry(0.46, 0.5, 0.5, 14),
         _place(at.x, base + 4.32, at.y), _Farm.strawDark);
+    into.add(tjg.CylinderGeometry(0.505, 0.516, 0.12, 16),
+        _place(at.x, base + 4.19, at.y), _Farm.barnRed);
+    into.add(tjg.TorusGeometry(0.383, 0.116, 6, 16),
+        _place(at.x, base + 3.27, at.y, tilt: math.pi / 2), _Farm.barnRed);
+    for (var i = -2; i <= 2; i++) {
+      into.add(
+          tjs.BoxGeometry(0.077, 0.029, 0.038),
+          _place(at.x + i * 0.081, base + 3.535 + i * i * 0.014,
+              at.y + 0.455 - i * i * 0.007,
+              roll: i * 0.36),
+          _Farm.roofDark);
+    }
     for (final side in [-0.17, 0.17]) {
       into.add(
           tjs.SphereGeometry(0.07, 6, 5),
@@ -2351,21 +2529,8 @@ class _Scenery {
           _place(at.x, _ground + 0.13, at.y),
           i.isEven ? _Farm.lily : 0x6AAE45);
       if (i % 3 != 1) continue;
-      // A flower open on the pad.
-      final petal = i == 4 ? 0xFFF5F8 : 0xF6A9C4;
-      final fx = at.x + r * 0.25;
-      final fz = at.y - r * 0.2;
-      for (var p = 0; p < 7; p++) {
-        final a = p / 7 * math.pi * 2;
-        into.add(
-            tjg.ConeGeometry(0.07, 0.26, 4),
-            _place(fx + math.cos(a) * 0.09, _ground + 0.24,
-                fz - math.sin(a) * 0.09,
-                yaw: a, roll: -1.0, sz: 0.5),
-            petal);
-      }
-      into.add(tjs.SphereGeometry(0.06, 8, 6), _place(fx, _ground + 0.24, fz),
-          _Farm.flowerYolk);
+      _lilyFlower(
+          into, _place(at.x + r * 0.25, _ground + 0.159, at.y - r * 0.2), r);
     }
   }
 
@@ -2378,10 +2543,18 @@ class _Scenery {
             _place(0, 0.25, 0, sx: 1.4, sy: 0.8), i == 0 ? 0xFCF8F1 : 0x8A6A4A)
         ..add(tjs.SphereGeometry(0.28, 10, 8), _place(0.55, 0.75, 0),
             i == 0 ? 0xFCF8F1 : 0x2E6B3C)
-        ..add(tjg.ConeGeometry(0.1, 0.32, 6),
-            _place(0.85, 0.72, 0, roll: -math.pi / 2), _hexOf(PuttPalette.yolk))
         ..add(tjg.ConeGeometry(0.16, 0.42, 5), _place(-0.7, 0.45, 0, roll: 1.1),
             i == 0 ? 0xFCF8F1 : 0x6B5038);
+      _bill(body, _place(0.74, 0.72, 0), 0.36, 0.26, _hexOf(PuttPalette.yolk),
+          duck: true, small: true);
+      for (final side in [-1.0, 1.0]) {
+        body
+          ..add(_softBall(0.05), _place(0.68, 0.82, side * 0.228), 0x2E1924)
+          ..add(
+              _softBall(),
+              _place(-0.08, 0.31, side * 0.425, sx: 0.46, sy: 0.21, sz: 0.13),
+              i == 0 ? _Bird.cream : 0x624034);
+      }
       duck.add(body.mesh('duck-body', flat: false, roughness: 0.6)!);
       ducks.add(duck);
       group.add(duck);
@@ -2429,13 +2602,13 @@ class _Scenery {
     final base = _ground;
     final red = _hexOf(PuttPalette.comb);
     const tyre = 0x2B2522;
-    into.add(tjs.BoxGeometry(3.4, 1.2, 1.5),
+    into.add(_bevelBox(3.4, 1.2, 1.5, bevel: 0.22),
         _place(at.x + 0.6, base + 1.5, at.y), red,
         baseShade: 0.8);
-    into.add(tjs.BoxGeometry(1.6, 1.8, 1.7),
+    into.add(_bevelBox(1.6, 1.8, 1.7, bevel: 0.14),
         _place(at.x - 1.2, base + 1.9, at.y), red);
-    into.add(tjs.BoxGeometry(1.7, 0.12, 1.9),
-        _place(at.x - 1.2, base + 3.55, at.y), _Farm.trim);
+    into.add(_bevelBox(1.96, 0.18, 2.06), _place(at.x - 1.2, base + 3.55, at.y),
+        _Farm.trim);
     for (final (cx, cz) in const [
       (-1.95, -0.85),
       (-0.45, -0.85),
@@ -2445,8 +2618,32 @@ class _Scenery {
       into.add(tjg.CylinderGeometry(0.06, 0.06, 1.7, 5),
           _place(at.x + cx * 0.85 - 0.2, base + 2.7, at.y + cz), 0x2E2A28);
     }
-    into.add(tjs.BoxGeometry(1.3, 1.0, 1.75),
-        _place(at.x - 1.2, base + 2.6, at.y), 0x9CC9E8);
+    into.add(_bevelBox(1.46, 1.33, 1.76),
+        _place(at.x - 1.2, base + 2.835, at.y), 0x76B6D1,
+        baseShade: 0.48);
+    into.add(_bevelBox(0.13, 0.84, 1.12),
+        _place(at.x + 2.294, base + 1.46, at.y), 0x342E2A);
+    for (var i = -2; i <= 2; i++) {
+      into.add(tjs.BoxGeometry(0.072, 0.68, 0.067),
+          _place(at.x + 2.37, base + 1.46, at.y + i * 0.155), _Farm.metalDark);
+    }
+    for (final side in [-1.0, 1.0]) {
+      into.add(
+          _bevelBox(2.26, 0.153, 0.88),
+          _place(at.x - 1.3, base + 2.44, at.y + side * 1.14),
+          _Farm.barnRedDark);
+      into.add(_bevelBox(0.13, 0.33, 0.242),
+          _place(at.x - 2.014, base + 1.92, at.y + side * 0.49), 0xFFAC22);
+      for (var lug = 0; lug < 16; lug++) {
+        final a = lug * math.pi / 8;
+        into.add(
+            tjs.BoxGeometry(0.21, 0.119, 0.619),
+            _place(at.x - 1.3 + 1.14 * math.sin(a),
+                base + 1.17 + 1.14 * math.cos(a), at.y + side * 1.15,
+                roll: -a),
+            0x40393A);
+      }
+    }
     for (final side in [-1.0, 1.0]) {
       into.add(
           tjg.CylinderGeometry(1.15, 1.15, 0.6, 18),
@@ -2739,7 +2936,7 @@ class _Scenery {
         final count = 3 - level;
         for (var i = 0; i < count; i++) {
           into.add(
-            tjs.BoxGeometry(1.6 * s, 0.9 * s, 1.0 * s),
+            _bevelBox(1.6 * s, 0.9 * s, 1.0 * s, bevel: 0.13 * s),
             _place(x + (i - (count - 1) / 2) * 1.65 * s,
                 _ground + 0.45 * s + level * 0.9 * s, z,
                 yaw: _rand.range(-0.06, 0.06)),

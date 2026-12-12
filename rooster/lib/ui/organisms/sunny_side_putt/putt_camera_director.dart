@@ -1,7 +1,7 @@
 // The camera's choreography over a hole, kept apart from the game's ticker:
 // the whole hole while it opens, then - for the whole hole - one framing
 // from right behind the viewer's egg on the tee, looking down the line to
-// the nest, the egg dead centre, which only ever pans with the egg, as
+// the nest, the egg below centre, which only ever pans with the egg, as
 // Putt Party has it; and once the egg is in, the nest it went in, kept. The
 // camera is always on the viewer's own egg: another player's putt never
 // takes it; and the hatch's close-up plays every time my egg drops in,
@@ -87,7 +87,7 @@ class PuttCameraDirector {
   /// egg's radius), and how tall it should measure on screen, so the putt
   /// is aimed at an egg, not a speck.
   double eggHeight = 1.1;
-  static const double aimEggPixels = 40;
+  static const double aimEggPixels = 32;
 
   /// The hatch's close-up: how far out the camera stands, and how low it
   /// looks (degrees).
@@ -105,7 +105,7 @@ class PuttCameraDirector {
   static const double nestFlagHeight = 3.7;
 
   /// How long the hole's overview holds before the camera comes in.
-  static const double openingSeconds = 2.4;
+  static const double openingSeconds = 1.85;
 
   /// Whether the player asked their system for reduced motion: no
   /// opening sweep, the camera goes straight to the hole's play framing.
@@ -115,8 +115,8 @@ class PuttCameraDirector {
   /// down the cup: the hatch, the chick's hops.
   static const double celebrateSeconds = 3.0;
 
-  /// How long my egg has been the nest's, seconds: the close-up waits
-  /// [puttDropSeconds] of it, the egg dropping in under the hole's framing.
+  /// Look into the cup while the egg falls, then move down to the chick.
+  bool get dropping => _holedFor > 0 && _holedFor < puttDropSeconds;
   double _holedFor = 0;
   bool _wasHoled = false;
   double _celebrateUntil = 0;
@@ -137,6 +137,7 @@ class PuttCameraDirector {
   /// Whether the player asked for the whole hole (C, the HUD's button).
   bool get overview => _overview;
   bool _overview = false;
+  ({double yaw, double distance})? _manualView;
 
   /// Whether the camera is in close on the nest for my egg's hatch.
   bool get celebrating => _holeClock < _celebrateUntil;
@@ -154,13 +155,7 @@ class PuttCameraDirector {
   double _sweepClock = 0;
   bool _userCamera = false;
 
-  /// The hole's play framing: the zoom that keeps my egg a readable size
-  /// (and the nest in the free view too, when the hole is short enough for
-  /// both), and the offset from the egg to the point the camera centres on
-  /// - nothing, the egg being the middle of the frame. Both are chosen once
-  /// when the hole opens and held for the whole hole, so the egg keeps the
-  /// same place in the frame from the tee to the nest and a shot never
-  /// moves the camera.
+  /// The tee view looks a little ahead so the player can read the lane.
   double _playDistance = 0;
   Vec2 _playOffset = Vec2.zero;
 
@@ -202,9 +197,7 @@ class PuttCameraDirector {
   /// Seconds the current hole has been up.
   double get holeClock => _holeClock;
 
-  /// The zoom the hole plays at, and the offset from my egg to the point
-  /// the camera centres on - both the hole's, from its first frame to its
-  /// last.
+  /// The zoom and initial lead chosen for this tee.
   double get playDistance => _playDistance;
   Vec2 get playOffset => _playOffset;
   double get playYaw => _playYaw;
@@ -225,10 +218,16 @@ class PuttCameraDirector {
   void toggleOverview() {
     _overview = !_overview;
     if (_overview) {
+      _manualView = _userCamera
+          ? (yaw: rig.yawTarget, distance: rig.distanceTarget)
+          : null;
       rig.glideTo(
           distance: rig.overviewDistance, yaw: PuttCameraRig.defaultYaw);
     } else {
-      rig.glideTo(yaw: _playYaw, distance: _userCamera ? null : _playDistance);
+      rig.glideTo(
+          yaw: _manualView?.yaw ?? _playYaw,
+          distance: _manualView?.distance ?? _playDistance);
+      _manualView = null;
     }
   }
 
@@ -236,7 +235,7 @@ class PuttCameraDirector {
   /// camera starts low over the nest, turned a little, looking across it at
   /// the farm and the sky (the hour shows), holds there a breath, then
   /// rises and swings round behind my egg onto the hole's play framing -
-  /// the egg dead centre, the nest ahead - so the sweep lands exactly where
+  /// the egg below centre, the nest ahead - so the sweep lands exactly where
   /// the hole is played and nothing glides afterwards.
   void _sweep(HoleDef hole, Vec2? host, Vec2 egg) {
     final t = (_sweepClock / (openingSeconds - 0.3)).clamp(0.0, 1.0);
@@ -301,6 +300,9 @@ class PuttCameraDirector {
       _holeClock = 0;
       _sweepClock = 0;
       _userCamera = false;
+      _overview = false;
+      _manualView = null;
+      _myStrokes = 0;
       _playFramed = false;
       _showingBetween = false;
       _wasHoled = false;
@@ -313,7 +315,8 @@ class PuttCameraDirector {
       _othersPutting.clear();
     }
     _holeClock += dt;
-    if (_sweepClock < openingSeconds && !cue.aiming) _sweepClock += dt;
+    // Keep counting after the sweep so the first-putt coach can appear.
+    if (!opening || !cue.aiming) _sweepClock += dt;
     if (held) {
       _follow = null;
       return;
@@ -321,7 +324,7 @@ class PuttCameraDirector {
     final center = hole.bounds.center;
     final egg = cue.myEgg ?? hole.tee;
 
-    // The hole's play framing, measured once: the egg dead centre, at the
+    // The hole's play framing, measured once: the egg below centre, at the
     // distance that keeps it a readable size (the nest in the frame too
     // when the hole is short enough for it). Held for the whole hole -
     // this is the only time the zoom is chosen.
@@ -333,10 +336,7 @@ class PuttCameraDirector {
         _playYaw = PuttCameraRig.yawToward(egg, hole.nest.position);
       }
       final framing = rig.playFraming(egg, hole.nest.position,
-          yaw: _playYaw,
-          eggHeight: eggHeight,
-          eggPixels: aimEggPixels,
-          tall: const [0, nestFlagHeight]);
+          eggHeight: eggHeight, eggPixels: aimEggPixels);
       _playDistance = framing.distance;
       _playOffset = framing.target - egg;
       if (!_userCamera) rig.glideTo(distance: _playDistance, yaw: _playYaw);
@@ -349,6 +349,24 @@ class PuttCameraDirector {
     // so the same sink showed the chick one time and not the next.
     _holedFor = cue.myEggHoled ? _holedFor + dt : 0;
     final down = cue.myEggHoled && _holedFor >= puttDropSeconds;
+    if (cue.myEggHoled && !down) {
+      _overview = false;
+      _watching = null;
+      _follow = hole.nest.position;
+      if (!reduceMotion) {
+        // Look over the lip on entry, then settle down as the shell
+        // disappears behind it. Keep the cup centred until the hatch.
+        final settle =
+            ((_holedFor / puttDropSeconds - 0.55) / 0.38).clamp(0.0, 1.0);
+        rig.glideTo(
+          target: hole.nest.position,
+          distance: math.min(rig.distanceTarget, 9.5),
+          pitchDeg: 46 + (celebratePitch - 46) * settle,
+          closeUp: true,
+        );
+      }
+      return;
+    }
     if (down && !_wasHoled) {
       _celebrateUntil = _holeClock + celebrateSeconds;
       _overview = false;
@@ -417,7 +435,7 @@ class PuttCameraDirector {
     _showingBetween = false;
     // A new putt of mine hands the camera back from the whole-hole view
     // (my egg knocked by another stays in it).
-    if (cue.myStrokes > _myStrokes) _overview = false;
+    if (cue.myStrokes > _myStrokes && _overview) toggleOverview();
     _myStrokes = cue.myStrokes;
     if (opening) {
       _sweep(hole, cue.host, egg);
@@ -430,15 +448,14 @@ class PuttCameraDirector {
     }
 
     if (cue.myEgg != null) {
-      // The egg is the anchor. It keeps the one place in the frame the
-      // hole's framing gave it and the camera only pans with it: no zoom,
-      // no turn, no re-framing when it comes to rest, and no lead ahead of
-      // a roll. The nest drifts across the frame as the egg travels; the
-      // HUD's marker points at it when it leaves the free view. Once my
-      // egg is in, the camera stays on the nest it went in - another
-      // player's egg never takes it, as in Putt Party, so a player waiting
-      // their turn still sees their own green and not someone else's putt.
-      _follow = cue.myEggHoled ? hole.nest.position : cue.myEgg! + _playOffset;
+      // Ease the look-ahead away as the egg approaches the flag. Once
+      // the player orbits or zooms, pivot on their egg.
+      final remaining =
+          (hole.nest.position - cue.myEgg!).dot(_playOffset.normalized());
+      final lead = remaining.clamp(0.0, _playOffset.length * 2) * 0.5;
+      _follow = cue.myEggHoled
+          ? hole.nest.position
+          : cue.myEgg! + (_userCamera ? Vec2.zero : _playOffset.scaledTo(lead));
       return;
     }
 

@@ -9,6 +9,8 @@ import 'package:rooster/client/components/sunny_side_putt/core/hole.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/rules.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/vec.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/course_kit.dart';
+import 'package:rooster/ui/organisms/sunny_side_putt/putt_art.dart'
+    show puttDropSeconds;
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_match.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/stub_courses.dart';
 
@@ -331,10 +333,14 @@ void main() {
       // the same tick. Nothing is called while the egg drops into the cup
       // (not the ace, nor the hole's end in its place)...
       expect(match.headlineKind, PuttHeadlineKind.holeStart);
-      for (var frame = 0; frame < 30; frame++) {
+      for (var frame = 1; frame < puttDropSeconds * 60; frame++) {
         match.update(1 / 60);
       }
+      expect(match.headlineKind, PuttHeadlineKind.holeStart);
+      expect(match.notices.map((n) => n.sfx), isNot(contains(PuttSfx.hatch)));
+      match.update(1 / 60);
       // ...and once it is down, the ace is what the banner calls.
+      expect(match.notices.map((n) => n.sfx), contains(PuttSfx.hatch));
       expect(match.headlineKind, PuttHeadlineKind.scoreTerm);
       expect(match.headlineTerm, ScoreTerm.holeInOne);
       expect(match.headline, 'Hole in one!');
@@ -398,11 +404,10 @@ void main() {
   group('sounds', () {
     /// Frames [match] like the game does, gathering what it asks to hear
     /// (the game spends the notices once a frame).
-    // Half a second past the hole's end: an egg the nest took on its last
-    // tick is heard when it is down the cup.
+    // Include the drop of a putt made on the last tick of the hole.
     List<PuttNotice> listen(PuttMatch match, {int frames = 120}) {
       final heard = <PuttNotice>[];
-      var past = 30;
+      var past = (puttDropSeconds * 60).ceil();
       for (var frame = 0; frame < frames; frame++) {
         match.update(1 / 60);
         heard.addAll(match.notices);

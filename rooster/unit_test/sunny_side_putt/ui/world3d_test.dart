@@ -21,6 +21,7 @@ import 'package:rooster/client/components/sunny_side_putt/core/hole.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/vec.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/sunny_side_putt_courses.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_art.dart';
+import 'package:rooster/ui/organisms/sunny_side_putt/putt_guide.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_world3d.dart';
 
 /// A hole carrying every element kind the world builds, all inside a
@@ -205,6 +206,32 @@ void main() {
       expectHexClose(
           ring.material!.color.getHex(), _linearHexOf(PuttPalette.yolk));
       expect(body.castShadow, isTrue);
+    });
+
+    test('near and distant props reuse vertices within their own mesh', () {
+      final world = builtWorld();
+      addTearDown(world.dispose);
+      final farm = walk(world.holeGroup('scenery')!).whereType<tjs.Mesh>();
+      for (final name in ['farm-props', 'farm-props-far', 'farm-small']) {
+        final mesh = farm.singleWhere((mesh) => mesh.name == name);
+        final geometry = mesh.geometry!;
+        final positions =
+            geometry.attributes['position'] as tjs.BufferAttribute;
+        final index = geometry.index!;
+        expect(index.count, greaterThan(positions.count), reason: name);
+        expect(index.count % 3, 0, reason: 'whole triangles in $name');
+        var first = positions.count;
+        var last = -1;
+        for (var i = 0; i < index.count; i++) {
+          final id = index.getX(i)!.toInt();
+          first = math.min(first, id);
+          last = math.max(last, id);
+        }
+        expect(first, greaterThanOrEqualTo(0), reason: name);
+        expect(last, lessThan(positions.count), reason: name);
+        expect(last, greaterThan(positions.count * 0.99),
+            reason: 'later pieces in $name use their own vertices');
+      }
     });
 
     test('the rail stands at its wall, turned along the run', () {
@@ -499,29 +526,21 @@ void main() {
       // Gone at the nest: it sinks for a moment, then hatches.
       var time = 0.016;
       while (time < 0.9) {
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
         time += 0.016;
       }
       expect(out(), hasLength(1));
       expect(out().single.position.x, closeTo(dressing.nest.position.x, 1e-9));
       // Up on the nest's lip for its hops, over the dark cup.
       while (time < 1.6) {
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
         time += 0.016;
       }
       final rise =
           walk(out().single).firstWhere((o) => o.name == 'hatchling-rise');
       expect(rise.position.y, greaterThan(0.25));
-      // It rises out of the cup: drawn with the cup's inside, before the
-      // opening's depth-only disc that would cut it at the turf line.
-      final opening = walk(world.holeGroup('nest')!)
-          .firstWhere((o) => o.name == 'nest-opening');
-      for (final mesh in walk(out().single).whereType<tjs.Mesh>()) {
-        expect(mesh.renderOrder, lessThan(opening.renderOrder),
-            reason: mesh.name);
-      }
       while (time < 3.8) {
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
         time += 0.016;
       }
       expect(out(), isEmpty, reason: 'the chick drops back into the nest');
@@ -535,49 +554,145 @@ void main() {
           walk(nest).whereType<tjs.Mesh>().firstWhere((m) => m.name == name);
       final wall = part('nest-cup-wall');
       final floor = part('nest-cup');
-      final opening = part('nest-opening');
-      expect(floor.position.y, lessThan(-0.5), reason: 'a floor down there');
-      expect(wall.material!.side, tjs.BackSide, reason: 'its inside shows');
-      // The opening writes the turf's depth, no colour, after the cup's
-      // inside and before the turf (so the turf skips it).
-      expect(opening.material!.colorWrite, isFalse);
-      expect(opening.material!.polygonOffset, isTrue);
-      expect(opening.position.y, greaterThan(0));
-      // A hair over the turf: an egg on the lip and the trace (0.03 up)
-      // are not cut by it.
-      expect(opening.position.y, lessThan(0.01));
-      expect(opening.material!.polygonOffsetFactor, greaterThanOrEqualTo(-1));
-      expect(wall.renderOrder, lessThan(opening.renderOrder));
-      expect(opening.renderOrder, lessThan(0));
+      expect(floor.position.y, lessThan(-1.3));
+      expect(wall.material!.side, tjs.BackSide);
+      final cup = dressing.nest;
+      final lawn = world.holeGroup('ground')!.children.single as tjs.Mesh;
+      final turf = lawn.geometry!.attributes['position'] as tjs.BufferAttribute;
+      final sides =
+          wall.geometry!.attributes['position'] as tjs.BufferAttribute;
+      final rim = <Vec2>[];
+      for (var i = 0; i < sides.count; i++) {
+        if (sides.getY(i)!.abs() < 1e-6) {
+          rim.add(Vec2(sides.getX(i)!.toDouble(), sides.getZ(i)!.toDouble()));
+        }
+      }
+      expect(rim.length, greaterThan(32));
+      final edge = <Vec2>[];
+      var nearest = double.infinity;
+      for (var i = 0; i < turf.count; i++) {
+        final at = Vec2(turf.getX(i)!.toDouble(), turf.getZ(i)!.toDouble()) -
+            cup.position;
+        nearest = math.min(nearest, at.length);
+        if (at.length <= cup.radius + 1e-5) edge.add(at);
+      }
+      // The edge follows the chords of the wall's top ring. No patch of
+      // green spans the opening and no daylight shows around the wall.
+      expect(nearest, greaterThan(cup.radius - 0.003));
+      for (final corner in rim) {
+        expect(edge.any((p) => p.distanceTo(corner) < 1e-5), isTrue,
+            reason: 'turf meets the rim at $corner');
+      }
+
+      final straw = part('nest-straw').geometry!.attributes['position']
+          as tjs.BufferAttribute;
+      var inner = double.infinity;
+      var outer = 0.0;
+      for (var i = 0; i < straw.count; i++) {
+        final radius =
+            Vec2(straw.getX(i)!.toDouble(), straw.getZ(i)!.toDouble()).length;
+        inner = math.min(inner, radius);
+        outer = math.max(outer, radius);
+      }
+      expect(inner, closeTo(cup.radius, 1e-5),
+          reason: 'the straw sits flush against the opening');
+      expect(outer, lessThanOrEqualTo(cup.radius * 1.1),
+          reason: 'even the loose strands stay on the narrow lip');
     });
 
-    test('a holed egg drops below the turf into the cup', () {
+    test('a confirmed putt rolls over the rim and falls at full size', () {
       final world = builtWorld();
       addTearDown(world.dispose);
+      final cup = dressing.nest;
       world.applySnapshot(PuttWorldFrame(
         time: 0,
-        eggs: [eggAt(dressing.nest.position)],
+        eggs: [eggAt(cup.position + Vec2(cup.radius, 0), mine: true)],
       ));
       final egg = world.eggOf('me')!;
-      expect(egg.position.y, greaterThan(0));
-      var time = 0.016;
-      while (time < 0.42) {
-        world.applySnapshot(PuttWorldFrame(time: time));
-        time += 0.016;
+      final start = egg.position.y;
+      void drop(double t) {
+        world.applySnapshot(
+            PuttWorldFrame(time: t * puttDropSeconds, holed: const {'me'}));
       }
-      // Its top (a standing egg's height over its middle) under the turf.
+
+      drop(0.02);
+      drop(0.35);
+      expect(egg.position.x,
+          inExclusiveRange(cup.position.x, cup.position.x + cup.radius));
+      expect(egg.position.y, inExclusiveRange(0, start));
+      expect(egg.quaternion.z.abs(), greaterThan(0.1));
+      drop(0.78);
+      expect(egg.position.y, lessThan(0));
+      drop(0.92);
+      expect(egg.position.x, closeTo(cup.position.x, 1e-6));
       expect(egg.position.y + 0.45 * 1.2 * 1.28, lessThan(0));
-      // And seen down there: the shell and its outline draw with the cup's
-      // inside (opaque, before the opening's depth-only disc), not cut at
-      // the turf line by it.
-      final nest = walk(world.holeGroup('nest')!).whereType<tjs.Mesh>();
-      final wall = nest.firstWhere((m) => m.name == 'nest-cup-wall');
-      for (final name in ['egg-shell', 'egg-outline']) {
-        final mesh =
-            walk(egg).whereType<tjs.Mesh>().firstWhere((m) => m.name == name);
-        expect(mesh.renderOrder, wall.renderOrder, reason: name);
-        expect(mesh.material!.transparent, isFalse, reason: name);
+      expect(egg.scale.x, 1);
+      expect(egg.scale.y, 1);
+      expect(egg.scale.z, 1);
+      expect(
+          walk(egg).firstWhere((o) => o.name == 'egg-xray').visible, isFalse);
+    });
+
+    test('leaving beside the nest does not hatch an egg', () {
+      final world = builtWorld();
+      addTearDown(world.dispose);
+      world.applySnapshot(
+          PuttWorldFrame(time: 0, eggs: [eggAt(dressing.nest.position)]));
+      world.applySnapshot(const PuttWorldFrame(time: 0.016));
+      world.applySnapshot(const PuttWorldFrame(time: puttDropSeconds + 0.2));
+      expect(walk(world.scene).where((o) => o.name == 'hatchling' && o.visible),
+          isEmpty);
+    });
+
+    test('the painted face looks back down the tee line and rolls with the egg',
+        () {
+      final world = builtWorld();
+      addTearDown(world.dispose);
+      final tee = dressing.tee;
+      world.applySnapshot(PuttWorldFrame(time: 0, eggs: [eggAt(tee)]));
+      final egg = world.eggOf('me')!;
+      final shell = walk(egg).firstWhere((o) => o.name == 'egg-shell');
+      // The face is painted across the seam of the lathed shell (+z).
+      tjs.Vector3 facing() => tjs.Vector3(0, 0, 1)
+          .applyQuaternion(shell.quaternion)
+          .applyQuaternion(egg.quaternion);
+      final back = (tee - dressing.nest.position).normalized();
+      expect(facing().x, closeTo(back.x, 1e-6));
+      expect(facing().z, closeTo(back.y, 1e-6));
+      world.applySnapshot(PuttWorldFrame(time: 0.04, eggs: [
+        eggAt(tee + const Vec2(0.16, 0), velocity: const Vec2(4, 0))
+      ]));
+      expect(facing().y, greaterThan(0.1));
+    });
+
+    test('rounded crates retain their size and a flat centre on every face',
+        () {
+      final world = builtWorld();
+      addTearDown(world.dispose);
+      final crate = walk(world.holeGroup('boxes')!)
+          .whereType<tjs.Mesh>()
+          .firstWhere((o) => o.name == 'crate-body');
+      final p = crate.geometry!.attributes['position'] as tjs.BufferAttribute;
+      final n = crate.geometry!.attributes['normal'] as tjs.BufferAttribute;
+      final half = dressing.boxes.single.radius * 1.35 / 2;
+      final faces = <int>{};
+      var curved = false;
+      for (var i = 0; i < p.count; i++) {
+        final xyz = [p.getX(i)!, p.getY(i)!, p.getZ(i)!];
+        final normal = [n.getX(i)!, n.getY(i)!, n.getZ(i)!];
+        for (var axis = 0; axis < 3; axis++) {
+          expect(xyz[axis].abs(), lessThanOrEqualTo(half + 1e-6));
+          if (normal[axis].abs() == 1) {
+            final sign = normal[axis].sign.toInt();
+            expect(xyz[axis], closeTo(half * sign, 1e-6));
+            faces.add((axis + 1) * sign);
+          } else if (normal[axis].abs() > 0.1) {
+            curved = true;
+          }
+        }
       }
+      expect(faces, hasLength(6));
+      expect(curved, isTrue);
     });
 
     test('the collected crates stand down and stay down', () {
@@ -646,6 +761,19 @@ void main() {
       // The nest stands on its plateau.
       final nest = world.holeGroup('nest')!.children.single;
       expect(nest.position.y, closeTo(0.8, 1e-6));
+    });
+
+    test('the drop camera follows the height of a raised cup', () {
+      final world = PuttWorld3D(viewport: const ui.Size(800, 600));
+      addTearDown(world.dispose);
+      final hole = hilly();
+      world.buildHole(hole, eggRadius: 0.45);
+      for (var i = 0; i <= 30; ++i) {
+        world.applySnapshot(PuttWorldFrame(
+            time: i / 60, followPoint: hole.nest.position, closeUp: true));
+      }
+      final level = world.rig.cameraPositionOf(world.rig.target);
+      expect(world.camera.position.y - level.y, closeTo(0.8, 0.02));
     });
 
     test('an egg stands on the ground under it', () {
@@ -855,14 +983,14 @@ void main() {
       List<tjs.Object3D> paper() => walk(world.scene)
           .where((o) => o.name == 'burst-paper' && o.visible)
           .toList();
-      for (var i = 0; i < 18; i++) {
+      while (time < puttDropSeconds * 0.75) {
         time += 0.016;
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
       }
       expect(paper(), isEmpty, reason: 'not while the egg is dropping in');
-      for (var i = 0; i < 18; i++) {
+      while (time < puttDropSeconds + 0.12) {
         time += 0.016;
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
       }
       final eye = world.camera.position;
       final toCamera = math.atan2(eye.z - nest.y, eye.x - nest.x);
@@ -1294,7 +1422,8 @@ void main() {
       expect(chevronsShown(1), puttPowerLevels);
     });
 
-    test('the aim is the band and the row, nothing else, on every hole', () {
+    test('the preview truncates the row at a rail and clears between pulls',
+        () {
       final world = builtWorld();
       addTearDown(world.dispose);
       world.applySnapshot(PuttWorldFrame(
@@ -1308,26 +1437,39 @@ void main() {
           eggRadius: 0.45,
         ),
       ));
-      final shown = walk(world.scene)
-          .where((o) => o.name.startsWith('aim-') && o is tjs.Mesh)
-          .map((o) => o.name)
-          .toSet();
-      // No guide, no mark where the egg stops or lands, no trace of the
-      // last roll, no ring round the egg: only what Putt Party draws.
-      expect(
-          shown,
-          containsAll(<String>[
-            'aim-band-fill',
-            'aim-band-ink',
-            'aim-handle-fill',
-            'aim-handle-ink',
-            'aim-chevron-fill',
-            'aim-chevron-shade',
-          ]));
-      expect(
-          shown,
-          everyElement(anyOf(startsWith('aim-band'), startsWith('aim-handle'),
-              startsWith('aim-chevron'))));
+      Iterable<tjs.Object3D> visible(String name) =>
+          walk(world.scene).where((o) => o.name == name && o.visible);
+      expect(visible('aim-chevron'), hasLength(5));
+      expect(visible('guide-dot'), isEmpty);
+      world.applySnapshot(const PuttWorldFrame(
+        time: 1,
+        aim: PuttWorldAim(
+          origin: Vec2(10, 10),
+          angle: 0,
+          power: 0.6,
+          dragLength: 3,
+          eggRadius: 0.45,
+          guide: PuttGuide([
+            (at: Vec2(11, 10), air: null, mark: PuttGuideMark.dot),
+            (at: Vec2(12, 10), air: null, mark: PuttGuideMark.bank),
+            (at: Vec2(11, 10), air: null, mark: PuttGuideMark.dot),
+          ], 2),
+        ),
+      ));
+      expect(visible('aim-chevron'), hasLength(1));
+      expect(visible('guide-dot'), hasLength(2),
+          reason: 'the bank and the return leg');
+      world.applySnapshot(const PuttWorldFrame(
+          time: 2,
+          aim: PuttWorldAim(
+              origin: Vec2(10, 10),
+              angle: 0,
+              power: 0.1,
+              dragLength: 0.8,
+              eggRadius: 0.45,
+              guide: PuttGuide([], 0.45))));
+      expect(visible('guide-dot'), isEmpty);
+      expect(visible('aim-chevron'), hasLength(1));
     });
 
     test("an egg in front of the viewer's resting egg fades aside", () {
@@ -2284,7 +2426,12 @@ void main() {
           final face = sign?.children
               .where((object) => object.name == 'tee-sign-face')
               .firstOrNull;
+          final nest = world.holeGroup('nest')!.children.single;
+          final floor = walk(nest).firstWhere((o) => o.name == 'nest-cup');
+          final meadow = walk(farm).firstWhere((o) => o.name == 'meadow');
           built.add(_BuiltHole(
+            cupClearance:
+                nest.position.y + floor.position.y - meadow.position.y,
             course: course.id,
             hole: hole,
             number: '${i + 1}',
@@ -2325,6 +2472,13 @@ void main() {
       },
       'the_barn': {'lantern post': 2, 'hay wagon': 1},
     };
+
+    test('the meadow stays below all 30 cup floors, including hollows', () {
+      expect(built, hasLength(30));
+      for (final entry in built) {
+        expect(entry.cupClearance, greaterThan(0.05), reason: entry.hole.id);
+      }
+    });
 
     test("every hole a hen walks wears her path; the Pond's ducks none", () {
       expect(built, hasLength(30));
@@ -2680,6 +2834,7 @@ void main() {
 /// the sign beside its tee.
 class _BuiltHole {
   const _BuiltHole({
+    required this.cupClearance,
     required this.course,
     required this.hole,
     required this.number,
@@ -2694,6 +2849,7 @@ class _BuiltHole {
     required this.henPaths,
   });
 
+  final double cupClearance;
   final String course;
   final HoleDef hole;
 

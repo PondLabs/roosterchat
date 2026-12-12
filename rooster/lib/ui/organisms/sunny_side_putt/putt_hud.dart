@@ -1,20 +1,7 @@
-// The HUD of Sunny Side Putt, over the 3D farm: the course chip (top
-// left), the hole bar (hole, par, my strokes and the timer, with the
-// course's progress dots under it), the camera and settings buttons (top
-// right), the headline banners, the scorecard (bottom left), the hint line
-// (bottom centre), the power-up carton with its targeting (bottom right),
-// and the between-hole, course-awards (putt_awards_card.dart) and
-// match-over cards. Pure Flutter (the game
-// renders under it), fed by the [PuttMatch] and, where a human taps back,
-// callbacks and the [PuttTargeting] flow.
-//
-// Ink panels over the bright green, cream type, yolk for the numbers and
-// comb red for the one urgent thing (the last fifteen seconds); Sora for
-// numbers and banners, Nunito Sans for labels (docs/brand/README.md).
-// Nothing sits over the middle of the green while a hole plays but a "?"
-// box's prize, told big for three seconds as Putt Party tells it; every
-// panel that only shows ignores pointers, so aim drags reach the game
-// under the HUD.
+// Sunny Side Putt's HUD. Tap the hole strip to see standings and course
+// progress. While pulling, leave the line to the cup clear for the shot.
+// The game's pointer listener sits under these widgets, so only controls
+// and the open scorecard should catch a touch.
 library;
 
 import 'dart:math' as math;
@@ -22,12 +9,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart'
     show ValueListenable, TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:intl/intl.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/powerups.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/rules.dart';
 import 'package:rooster/utils/common_strings.dart';
 
 import 'putt_art.dart';
+import 'putt_feather_badge.dart';
 import 'putt_look.dart';
 import 'putt_match.dart';
 import 'putt_powerup_icons.dart';
@@ -60,13 +49,15 @@ class PuttHud extends StatefulWidget {
   /// keeps its own when left out (a HUD alone still casts and picks).
   final PuttTargeting? targeting;
 
-  /// True while I aim or my egg rolls: the scorecard folds down to my own
-  /// line, so the green it covered shows.
+  /// While I aim or my egg rolls, the score strip steps out of view.
   final ValueListenable<bool>? busy;
 
   /// True while the keys hold the aim (rather than a drag): the hint line
   /// says how the keys putt.
   final ValueListenable<bool>? keyAiming;
+
+  /// The current shot power. Null between putts.
+  final ValueListenable<double?>? power;
 
   /// The name of the player the camera watches once my egg is in; null
   /// while it is on mine.
@@ -87,6 +78,7 @@ class PuttHud extends StatefulWidget {
     this.cameraOverview = false,
     this.targeting,
     this.busy,
+    this.power,
     this.keyAiming,
     this.watching,
     this.shown,
@@ -116,81 +108,120 @@ class _PuttHudState extends State<PuttHud> {
   Widget build(BuildContext context) {
     final targeting = _targeting;
     return ListenableBuilder(
-      listenable: targeting,
+      listenable: Listenable.merge([targeting, widget.busy, widget.power]),
       builder: (context, _) {
         final match = widget.match;
         final inPlay = match.phase == PuttPhase.holePlay;
         final picking = inPlay && targeting.picking != null;
+        final pulling = inPlay && widget.power?.value != null;
+        final busy = pulling || (widget.busy?.value ?? false);
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: LayoutBuilder(builder: (context, constraints) {
-              final scorecardWidth =
-                  math.min(240.0, constraints.maxWidth * 0.34);
-              // The scorecard keeps to about a third of the height: on a
-              // short screen the leaders and me, then how many more.
-              final scorecardRows = ((constraints.maxHeight * 0.34 - 44) / 22)
-                  .floor()
-                  .clamp(3, 8);
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        height: _topRowHeight,
-                        child: _PuttTopRow(
-                          match: match,
-                          onOpenMenu: widget.onOpenMenu,
-                          onToggleCamera: widget.onToggleCamera,
-                          cameraOverview: widget.cameraOverview,
-                        ),
-                      ),
-                      Expanded(
-                        child: _PuttMiddle(
-                            match: match,
-                            onLeave: widget.onLeave,
-                            shown: widget.shown),
-                      ),
-                      if (inPlay)
-                        _PuttBottomRow(
-                          match: match,
-                          targeting: targeting,
-                          scorecardWidth: scorecardWidth,
-                          scorecardRows: scorecardRows,
-                          busy: widget.busy,
-                          keyAiming: widget.keyAiming,
-                          watching: widget.watching,
-                          onTapSlot: _tapSlot,
-                          onSfx: widget.onSfx,
-                        ),
-                    ],
+          minimum: const EdgeInsets.all(8),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final w = constraints.maxWidth;
+            final camera = widget.onToggleCamera;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  top: _topRowHeight,
+                  child: Opacity(
+                    opacity: inPlay && busy ? 0 : 1,
+                    child: _PuttMiddle(
+                        match: match,
+                        onLeave: widget.onLeave,
+                        shown: widget.shown),
                   ),
-                  if (picking)
-                    Positioned(
-                      right: 0,
-                      bottom: _slotSize + 12,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: math.max(
-                            140.0,
-                            constraints.maxHeight -
-                                _topRowHeight -
-                                _slotSize -
-                                24,
-                          ),
+                ),
+                if (inPlay)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: _PuttBottomRow(
+                      match: match,
+                      targeting: targeting,
+                      busy: widget.busy,
+                      power: widget.power?.value,
+                      keyAiming: widget.keyAiming,
+                      watching: widget.watching,
+                      onTapSlot: _tapSlot,
+                      onSfx: widget.onSfx,
+                    ),
+                  ),
+                if (!pulling)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (camera != null)
+                        PuttRoundButton(
+                          key: const Key('putt-camera'),
+                          icon: widget.cameraOverview
+                              ? Icons.zoom_in_map_rounded
+                              : Icons.zoom_out_map_rounded,
+                          tooltip: widget.cameraOverview
+                              ? tooltipPuttCameraClose()
+                              : tooltipPuttCameraWhole(),
+                          onPressed: camera,
                         ),
-                        child: PuttPlayerPicker(
-                          match: match,
-                          targeting: targeting,
+                      PuttRoundButton(
+                        key: const Key('putt-settings'),
+                        icon: Icons.settings_rounded,
+                        tooltip: labelPuttOpenMenu(),
+                        onPressed: widget.onOpenMenu,
+                      ),
+                    ]),
+                  ),
+                if (inPlay && !busy && match.hole != null)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    child: _ScoreMenu(
+                      key: ValueKey(match.hole!.id),
+                      match: match,
+                      maxSize: constraints.biggest,
+                      buttons: camera == null ? 1 : 2,
+                    ),
+                  )
+                else if (inPlay && match.secondsRemaining <= 15)
+                  Positioned(
+                    left: pulling ? null : 0,
+                    right: pulling ? 0 : null,
+                    top: 4,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: _scoreSurface,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          child: _clock(match),
                         ),
                       ),
                     ),
-                ],
-              );
-            }),
-          ),
+                  ),
+                if (picking)
+                  Positioned(
+                    right: 0,
+                    bottom: _slotSize + 12,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: w,
+                        maxHeight: math.max(
+                          140.0,
+                          constraints.maxHeight -
+                              _topRowHeight -
+                              _slotSize -
+                              24,
+                        ),
+                      ),
+                      child:
+                          PuttPlayerPicker(match: match, targeting: targeting),
+                    ),
+                  ),
+              ],
+            );
+          }),
         );
       },
     );
@@ -213,9 +244,19 @@ void puttUseSlot(
   targeting.tapSlot(match, slot, effectId);
 }
 
-const double _topRowHeight = 88;
-const double _slotSize = 56;
-const double _slotGap = 8;
+const double _topRowHeight = 44;
+const double _slotSize = 46;
+const double _slotGap = 6;
+
+/// On short screens a long score strip can cover the flag in the middle.
+bool puttCompactHud(Size size) => size.shortestSide < 460;
+
+/// Retire the text and the demonstration together, even if the player
+/// wants a long look at the opening lane.
+bool puttShowCoach(PuttMatch match) =>
+    !match.hasPutted &&
+    match.myShotReady &&
+    match.timerSeconds - match.secondsRemaining < 7;
 
 // ---- type, colour and panels -----------------------------------------------------------
 
@@ -305,12 +346,7 @@ Color puttTermColor(ScoreTerm term) => switch (term) {
         PuttPalette.comb,
     };
 
-/// A HUD panel: ink over the green, a hairline edge and a soft shadow so
-/// it reads over grass and sky alike.
-// Nearly solid: at 86% the farm behind (a flower, a bird) showed through
-// the scorecard and the hole bar, over their text.
-/// The HUD's panels: ink, as good as solid (at 0.93 the birds and the
-/// trees behind still showed through the hole bar's numbers).
+/// Ink over the green, with a fine edge so it reads over grass and sky.
 BoxDecoration _panel({
   double alpha = 0.98,
   double radius = 16,
@@ -347,170 +383,152 @@ class _TintDot extends StatelessWidget {
   }
 }
 
-// ---- the top row: course chip, hole bar, buttons --------------------------------------
+// ---- score strip and standings -----------------------------------------------------------
 
-class _PuttTopRow extends StatelessWidget {
+const _scoreSurface = BoxDecoration(
+  color: Color(0xFFFFF5D9),
+  borderRadius: BorderRadius.all(Radius.circular(22)),
+  border:
+      Border.fromBorderSide(BorderSide(color: Color(0xAA643A1C), width: 1.5)),
+  boxShadow: [
+    BoxShadow(color: Color(0x44000000), blurRadius: 5, offset: Offset(0, 2))
+  ],
+);
+
+/// A tap opens the details. The next touch on the green closes them and
+/// can start a putt in the same gesture.
+class _ScoreMenu extends StatefulWidget {
+  const _ScoreMenu(
+      {super.key,
+      required this.match,
+      required this.maxSize,
+      required this.buttons});
   final PuttMatch match;
-  final VoidCallback onOpenMenu;
-  final VoidCallback? onToggleCamera;
-  final bool cameraOverview;
+  final Size maxSize;
+  final int buttons;
 
-  const _PuttTopRow({
-    required this.match,
-    required this.onOpenMenu,
-    required this.onToggleCamera,
-    required this.cameraOverview,
-  });
+  @override
+  State<_ScoreMenu> createState() => _ScoreMenuState();
+}
+
+class _ScoreMenuState extends State<_ScoreMenu> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final toggle = onToggleCamera;
-    return CustomMultiChildLayout(
-      delegate: _TopRowLayout(),
-      children: [
-        LayoutId(
-          id: _TopRowLayout.chip,
-          child: IgnorePointer(child: PuttCourseChip(match: match)),
-        ),
-        if (match.hole != null)
-          LayoutId(
-            id: _TopRowLayout.bar,
-            child: IgnorePointer(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.topCenter,
-                child: PuttHoleBar(match: match),
+    final width = widget.maxSize.width;
+    final barWidth = math.max(0.0, width - widget.buttons * _topRowHeight - 6);
+    return TapRegion(
+      onTapOutside: _open ? (_) => setState(() => _open = false) : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Tooltip(
+            message: labelPuttScorecard(),
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              child: InkWell(
+                key: const Key('putt-score-toggle'),
+                borderRadius: BorderRadius.circular(22),
+                onTap: () => setState(() => _open = !_open),
+                child: Container(
+                  height: _topRowHeight,
+                  constraints: BoxConstraints(maxWidth: barWidth),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: PuttHoleBar(
+                        match: widget.match,
+                        expanded: _open,
+                        compact: puttCompactHud(widget.maxSize)),
+                  ),
+                ),
               ),
             ),
           ),
-        LayoutId(
-          id: _TopRowLayout.buttons,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (toggle != null) ...[
-                PuttRoundButton(
-                  key: const Key('putt-camera'),
-                  icon: cameraOverview
-                      ? Icons.zoom_in_map_rounded
-                      : Icons.zoom_out_map_rounded,
-                  tooltip: cameraOverview
-                      ? tooltipPuttCameraClose()
-                      : tooltipPuttCameraWhole(),
-                  onPressed: toggle,
+          if (_open)
+            Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  setState(() => _open = false);
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxHeight: math.max(0,
+                        widget.maxSize.height - _topRowHeight - _slotSize - 8)),
+                child: SingleChildScrollView(
+                  child: PuttScorecard(
+                      match: widget.match, width: math.min(width, 276)),
                 ),
-                const SizedBox(width: 8),
-              ],
-              PuttRoundButton(
-                key: const Key('putt-settings'),
-                icon: Icons.settings_rounded,
-                tooltip: labelPuttOpenMenu(),
-                onPressed: onOpenMenu,
               ),
-            ],
-          ),
-        ),
-      ],
+            ),
+        ],
+      ),
     );
   }
 }
 
-/// The top row's layout: the hole bar keeps the middle, the buttons the
-/// right edge, and the course chip gets what is left of the left half.
-/// The bar shrinks (its [FittedBox]) before it would run into a side.
-class _TopRowLayout extends MultiChildLayoutDelegate {
-  static const chip = 'chip';
-  static const bar = 'bar';
-  static const buttons = 'buttons';
-  static const gap = 10.0;
-
-  @override
-  void performLayout(Size size) {
-    var buttonsSize = Size.zero;
-    if (hasChild(buttons)) {
-      buttonsSize = layoutChild(buttons, BoxConstraints.loose(size));
-      positionChild(buttons, Offset(size.width - buttonsSize.width, 0));
-    }
-    var barWidth = 0.0;
-    if (hasChild(bar)) {
-      final room = math.max(0.0, size.width - 2 * (buttonsSize.width + gap));
-      barWidth = layoutChild(bar, BoxConstraints(maxWidth: room)).width;
-      positionChild(bar, Offset((size.width - barWidth) / 2, 0));
-    }
-    if (hasChild(chip)) {
-      final room = barWidth > 0
-          ? (size.width - barWidth) / 2 - gap
-          : size.width - buttonsSize.width - gap;
-      layoutChild(chip, BoxConstraints(maxWidth: math.max(0.0, room)));
-      positionChild(chip, Offset.zero);
-    }
-  }
-
-  @override
-  bool shouldRelayout(_TopRowLayout oldDelegate) => false;
-}
-
-/// Which course, which mode: the chip in the top left.
+/// Course context and collected feathers live with the full standings.
 class PuttCourseChip extends StatelessWidget {
   final PuttMatch match;
-
   const PuttCourseChip({super.key, required this.match});
 
   @override
   Widget build(BuildContext context) {
     final name = match.courseName;
-    if (name == null) return const SizedBox.shrink();
-    final second = match.phase == PuttPhase.awaitingNextCourse
-        ? labelPuttCourseDone()
-        : modeName(match.config.mode);
-    return LayoutBuilder(builder: (context, constraints) {
-      // Too narrow for a name worth reading: the bar says the rest.
-      if (constraints.maxWidth < 96) return const SizedBox.shrink();
-      return Container(
-        constraints:
-            BoxConstraints(maxWidth: math.min(constraints.maxWidth, 260)),
-        padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
-        decoration: _panel(radius: 18),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: PuttPalette.yolk.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.flag_rounded,
-                  size: 17, color: PuttPalette.yolk),
-            ),
-            const SizedBox(width: 9),
-            Flexible(
+    final course = match.engine.currentCourse;
+    if (name == null || course == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 3, 6, 10),
+      child: Column(children: [
+        Row(children: [
+          Expanded(
               child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _Type.display(14.5, weight: 700, height: 1.2),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    second.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _Type.label(10,
-                        color: PuttPalette.cream.withValues(alpha: 0.62)),
-                  ),
-                ],
-              ),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _Type.display(15)),
+              const SizedBox(height: 2),
+              Text(modeName(match.config.mode).toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _Type.label(10)),
+            ],
+          )),
+          if (match.hole?.feather != null && !match.isSpectator)
+            PuttFeatherBadge(
+              count: match.records.count(course.holes.map((h) => h.id)),
+              total: course.holes.length,
+              carrying: match.hasFeather,
             ),
-          ],
-        ),
-      );
-    });
+        ]),
+        if (course.holes.length > 1) ...[
+          const SizedBox(height: 8),
+          FittedBox(
+              fit: BoxFit.scaleDown,
+              child: PuttHoleDots(
+                current: match.holeInCourse,
+                count: course.holes.length,
+                bare: true,
+                feathers: [
+                  if (!match.isSpectator)
+                    for (final h in course.holes) match.records.feather(h.id),
+                ],
+              )),
+        ],
+        const Divider(height: 12, color: Color(0x33FFF8EE)),
+      ]),
+    );
   }
 }
 
@@ -553,137 +571,96 @@ class PuttRoundButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration:
-          const BoxDecoration(shape: BoxShape.circle, boxShadow: _shadow),
+    // Keep a full tap target around the smaller painted circle.
+    return SizedBox.square(
+      dimension: _topRowHeight,
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        icon: Icon(icon),
-        iconSize: 22,
-        style: IconButton.styleFrom(
-          backgroundColor: PuttPalette.ink.withValues(alpha: 0.92),
-          foregroundColor: PuttPalette.cream,
-          hoverColor: PuttPalette.cream.withValues(alpha: 0.1),
-          fixedSize: const Size(44, 44),
-          minimumSize: const Size(44, 44),
-          padding: EdgeInsets.zero,
-          side: BorderSide(color: PuttPalette.cream.withValues(alpha: 0.08)),
+        padding: EdgeInsets.zero,
+        icon: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: PuttPalette.ink.withValues(alpha: 0.84),
+            boxShadow: _shadow,
+          ),
+          child: SizedBox.square(
+              dimension: 36,
+              child: Icon(icon, size: 19, color: PuttPalette.cream)),
         ),
       ),
     );
   }
 }
 
-// ---- the hole bar ---------------------------------------------------------------------------
+PuttTimerRing _clock(PuttMatch match) => PuttTimerRing(
+      secondsRemaining: match.secondsRemaining,
+      totalSeconds: match.timerSeconds.toDouble(),
+      running: match.phase == PuttPhase.holePlay,
+    );
 
-/// The strip across the top: HOLE 3/6, PAR 3, STROKES 2 (mine, this hole)
-/// and the clock, with the course's holes as dots under it.
+/// One line at the edge of the green. The flag and club replace the
+/// longer labels on phones, with the same names for screen readers.
 class PuttHoleBar extends StatelessWidget {
   final PuttMatch match;
+  final bool expanded;
+  final bool compact;
 
-  const PuttHoleBar({super.key, required this.match});
+  const PuttHoleBar(
+      {super.key,
+      required this.match,
+      this.expanded = false,
+      this.compact = false});
 
   @override
   Widget build(BuildContext context) {
     final hole = match.hole;
     if (hole == null) return const SizedBox.shrink();
-    final inCourse = match.holeInCourse;
+    final index = match.holeInCourse;
     final count = match.courseHoleCount;
-    // Not translated: the hole's number over the course's count, digits.
-    final holeText =
-        inCourse > 0 && count > 0 ? '$inCourse/$count' : '${match.holeNumber}';
-    final holed = match.myBall?.holed ?? false;
-    final segments = <Widget>[
-      _BarSegment(
-        label: labelPuttBarHole(),
-        child: Text(holeText, style: _barNumber()),
-      ),
-      _BarSegment(
-        label: labelPuttBarPar(),
-        child: Text('${hole.par}', style: _barNumber()),
-      ),
-      if (!match.isSpectator)
-        _BarSegment(
-          label: labelPuttBarStrokes(),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('${match.myStrokesThisHole}', style: _barNumber()),
-              if (holed) ...[
-                const SizedBox(width: 3),
-                const Icon(Icons.check_rounded, size: 18, color: _birdieGreen),
-              ],
-            ],
-          ),
-        ),
-      _BarSegment(
-        label: labelPuttBarTime(),
-        child: PuttTimerRing(
-          secondsRemaining: match.secondsRemaining,
-          totalSeconds: match.timerSeconds.toDouble(),
-          running: match.phase == PuttPhase.holePlay,
-        ),
-      ),
-    ];
-    // The course's dots ride inside the bar, under its numbers: a pill of
-    // their own under it covered a strip more of the green (round 4's
-    // frames had crates and tags hidden behind it).
-    final dots = inCourse > 0 && count > 1;
+    final number =
+        index > 0 && count > 0 ? '$index/$count' : '${match.holeNumber}';
+    const ink = Color(0xFF164E3D);
+    final label = _Type.label(10, color: const Color(0xFF76502F), spacing: 0.6);
+    final digits = _Type.display(15, color: ink);
+    Widget divider() => Container(
+        width: 1,
+        height: 15,
+        margin: EdgeInsets.symmetric(horizontal: compact ? 6 : 9),
+        color: const Color(0x40A65716));
     return Container(
-      padding: EdgeInsets.fromLTRB(6, 7, 6, dots ? 6 : 7),
-      decoration: _panel(radius: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < segments.length; i++) ...[
-                if (i > 0)
-                  Container(
-                    width: 1,
-                    height: 30,
-                    color: PuttPalette.cream.withValues(alpha: 0.12),
-                  ),
-                segments[i],
-              ],
-            ],
-          ),
-          if (dots) ...[
-            const SizedBox(height: 5),
-            PuttHoleDots(current: inCourse, count: count, bare: true),
-          ],
+      height: 36,
+      padding: const EdgeInsets.only(left: 10, right: 6),
+      decoration: _scoreSurface,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.flag_rounded,
+            size: 17,
+            color: PuttPalette.combDeep,
+            semanticLabel: labelPuttBarHole()),
+        const SizedBox(width: 3),
+        Text(number, style: digits),
+        divider(),
+        Text(labelPuttBarPar().toUpperCase(), style: label),
+        const SizedBox(width: 4),
+        Text('${hole.par}', style: digits),
+        if (!match.isSpectator) ...[
+          divider(),
+          if (compact)
+            Icon(Icons.sports_golf_rounded,
+                size: 16, color: ink, semanticLabel: labelPuttBarStrokes())
+          else
+            Text(labelPuttBarStrokes().toUpperCase(), style: label),
+          const SizedBox(width: 4),
+          Text('${match.myStrokesThisHole}', style: digits),
+          if (match.myBall?.holed == true)
+            const Icon(Icons.check_rounded, size: 15, color: ink),
         ],
-      ),
-    );
-  }
-
-  static TextStyle _barNumber() =>
-      _Type.display(22, color: PuttPalette.yolk, height: 1.05);
-}
-
-class _BarSegment extends StatelessWidget {
-  final String label;
-  final Widget child;
-
-  const _BarSegment({required this.label, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 52),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label.toUpperCase(), maxLines: 1, style: _Type.label(10)),
-            const SizedBox(height: 2),
-            child,
-          ],
-        ),
-      ),
+        divider(),
+        _clock(match),
+        const SizedBox(width: 4),
+        Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            size: 18, color: ink),
+      ]),
     );
   }
 }
@@ -697,11 +674,13 @@ class PuttHoleDots extends StatelessWidget {
 
   /// Inside another panel (the hole bar): no pill of its own.
   final bool bare;
+  final List<bool> feathers;
 
   const PuttHoleDots(
       {super.key,
       required this.current,
       required this.count,
+      this.feathers = const [],
       this.bare = false});
 
   @override
@@ -727,6 +706,7 @@ class PuttHoleDots extends StatelessWidget {
   Widget _dot(int hole) {
     final now = hole == current;
     final played = hole < current;
+    final earned = hole <= feathers.length && feathers[hole - 1];
     final size = now ? 10.0 : 7.0;
     return Container(
       key: Key('putt-hole-dot-$hole'),
@@ -735,15 +715,20 @@ class PuttHoleDots extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 3),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: now
-            ? PuttPalette.yolk
-            : played
-                ? PuttPalette.cream
-                : null,
-        border: now || played
-            ? null
-            : Border.all(
-                color: PuttPalette.cream.withValues(alpha: 0.55), width: 1.4),
+        color: earned
+            ? const Color(0xFFFFC400)
+            : now
+                ? const Color(0xFFF78B05)
+                : played
+                    ? (bare ? const Color(0xFF289666) : PuttPalette.cream)
+                    : null,
+        border: earned
+            ? Border.all(color: const Color(0xFF92541F), width: now ? 2 : 1)
+            : now || played
+                ? null
+                : Border.all(
+                    color: bare ? const Color(0xFFA78D67) : PuttPalette.cream,
+                    width: 1.4),
       ),
     );
   }
@@ -820,7 +805,7 @@ class PuttTimerRingState extends State<PuttTimerRing>
   Widget build(BuildContext context) {
     final seconds = widget.secondsRemaining.ceil().clamp(0, 5999);
     final urgent = widget.isPulsing;
-    final colour = urgent ? PuttPalette.comb : PuttPalette.yolk;
+    final colour = urgent ? PuttPalette.combDeep : const Color(0xFF164E3D);
     final progress = widget.totalSeconds <= 0
         ? 0.0
         : (widget.secondsRemaining / widget.totalSeconds).clamp(0.0, 1.0);
@@ -836,16 +821,17 @@ class PuttTimerRingState extends State<PuttTimerRing>
           if (urgent) const SizedBox.shrink(key: Key('putt-timer-pulse')),
           SizedBox(
             key: const Key('putt-timer-ring'),
-            width: 19,
-            height: 19,
+            width: 15,
+            height: 15,
             child: CustomPaint(
               painter: _TimerRingPainter(progress: progress, colour: colour),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           Text(
             puttClock(seconds),
-            style: _Type.display(22, color: colour, height: 1.05),
+            semanticsLabel: '${labelPuttBarTime()} ${puttClock(seconds)}',
+            style: _Type.display(15, color: colour, height: 1.05),
           ),
         ],
       ),
@@ -1042,24 +1028,17 @@ class _PuttMiddleState extends State<_PuttMiddle>
     );
   }
 
-  /// The newest headline, high in the middle: under the hole bar, clear
-  /// of the green's centre.
+  /// Leave the centre clear of headlines during a shot.
   Widget? _banner() {
     final match = widget.match;
     final headline = match.headline;
     if (headline == null) return null;
     return IgnorePointer(
       child: Align(
-        // The hole's card low in the middle, over the near rail and the
-        // meadow: up high it covered each hole's landmark (the barn, the
-        // lake, the maze's far side) in the opening shot. The others high,
-        // under the hole bar, clear of the green's middle.
-        // A score call high, over the top of the hatch's close-up (the chick
-        // stands in the middle of it).
+        // Introduce the hole over the near rail and call the score above
+        // the chick's head.
         alignment: switch (match.headlineKind) {
           PuttHeadlineKind.holeStart => const Alignment(0, 0.5),
-          // At the top, right under the hole bar: the hatch's close-up has
-          // the chick under it.
           PuttHeadlineKind.scoreTerm => const Alignment(0, -1),
           _ => const Alignment(0, -0.62),
         },
@@ -1165,12 +1144,12 @@ class _PuttHeadlineState extends State<PuttHeadline>
   Widget _banner() {
     final kind = widget.kind;
     final term = widget.term;
-    final big = kind == PuttHeadlineKind.holeStart ||
-        kind == PuttHeadlineKind.scoreTerm;
+    final big = kind == PuttHeadlineKind.scoreTerm;
     final colour = term == null ? PuttPalette.cream : puttTermColor(term);
     final detail = widget.detail;
     return Container(
-      padding: EdgeInsets.fromLTRB(30, big ? 12 : 11, 30, big ? 15 : 13),
+      padding: EdgeInsets.symmetric(
+          horizontal: big ? 20 : 16, vertical: big ? 10 : 8),
       constraints: const BoxConstraints(maxWidth: 560),
       decoration: _panel(
         alpha: 0.93,
@@ -1184,7 +1163,7 @@ class _PuttHeadlineState extends State<PuttHeadline>
             widget.text,
             textAlign: TextAlign.center,
             maxLines: 2,
-            style: _Type.display(big ? 44 : 30, color: colour, height: 1.08),
+            style: _Type.display(big ? 30 : 21, color: colour, height: 1.08),
           ),
           if (detail != null) ...[
             const SizedBox(height: 5),
@@ -1192,7 +1171,7 @@ class _PuttHeadlineState extends State<PuttHeadline>
               detail.toUpperCase(),
               textAlign: TextAlign.center,
               maxLines: 1,
-              style: _Type.label(14, color: PuttPalette.yolk, spacing: 1.4),
+              style: _Type.label(11, color: PuttPalette.yolk, spacing: 1.1),
             ),
           ],
         ],
@@ -1297,6 +1276,8 @@ class PuttHoleResultsCard extends StatelessWidget {
                       mine: row.playerId == match.localPlayerId,
                       watching: true,
                     ),
+                  if (match.hole?.feather != null && !match.isSpectator)
+                    _HoleRecord(match: match),
                 ],
               ),
             ),
@@ -1679,21 +1660,7 @@ String puttBadgeText(ScoreTerm term) {
   }
 }
 
-// ---- the bottom row: scorecard, hint, inventory ---------------------------------------
-
-/// A listenable that is always false (no game told the HUD it is busy).
-class _Never implements ValueListenable<bool> {
-  const _Never();
-
-  @override
-  bool get value => false;
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
-}
+// ---- shot feedback and inventory -------------------------------------------------
 
 /// A flag that is always up (the green shown, when nobody says).
 class _Always implements ValueListenable<bool> {
@@ -1709,11 +1676,146 @@ class _Always implements ValueListenable<bool> {
   void removeListener(VoidCallback listener) {}
 }
 
+/// A steady, screen-space readout while the shot is being set up.
+class PuttPowerMeter extends StatelessWidget {
+  const PuttPowerMeter({super.key, required this.power, required this.byKeys});
+
+  final double power;
+  final bool byKeys;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 228),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: _panel(radius: 18),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (power == 0)
+            Text(labelPuttCancelPull(), style: _Type.body(13))
+          else
+            Row(children: [
+              const Icon(Icons.bolt_rounded,
+                  color: Color(0xFFFFCE42), size: 17),
+              const SizedBox(width: 3),
+              Expanded(
+                  child: CustomPaint(
+                painter: _PowerTrack(power),
+                size: const Size.fromHeight(13),
+              )),
+              const SizedBox(width: 5),
+              SizedBox(
+                  width: 47,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text('${(power * 100).round()}%',
+                        textAlign: TextAlign.right, style: _Type.display(14)),
+                  )),
+            ]),
+          if (byKeys)
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(labelPuttKeyReleaseHint(), style: _Type.body(12))),
+        ]),
+      ),
+    );
+  }
+}
+
+class _PowerTrack extends CustomPainter {
+  const _PowerTrack(this.power);
+  final double power;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final track = Offset.zero & size;
+    final paint = Paint()..color = const Color(0xFF51433C);
+    final bar =
+        RRect.fromRectAndRadius(track.deflate(2), const Radius.circular(5));
+    canvas.drawRRect(bar, paint);
+    canvas.save();
+    canvas.clipRRect(bar);
+    final x = 2 + (size.width - 4) * power;
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, x, size.height),
+        paint
+          ..shader = const LinearGradient(colors: [
+            Color(0xFF53DC9E),
+            Color(0xFFF9DC52),
+            Color(0xFFFFAC24),
+            Color(0xFFFF5945)
+          ], stops: [
+            0.0,
+            0.45,
+            0.75,
+            1.0
+          ]).createShader(track));
+    paint
+      ..shader = null
+      ..color = PuttPalette.ink
+      ..strokeWidth = 2;
+    for (var i = 1; i < 8; i++) {
+      final at = 2 + (size.width - 4) * i / 8;
+      canvas.drawLine(Offset(at, 0), Offset(at, size.height), paint);
+    }
+    canvas.restore();
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x - 1.5, 0, 3, size.height),
+            const Radius.circular(2)),
+        paint..color = PuttPalette.cream);
+  }
+
+  @override
+  bool shouldRepaint(_PowerTrack oldDelegate) => power != oldDelegate.power;
+}
+
+class _HoleRecord extends StatelessWidget {
+  const _HoleRecord({required this.match});
+  final PuttMatch match;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = match.hole!.id;
+    final best = match.records.best(id);
+    final saved = match.records.feather(id);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (best != null) Text(labelPuttBest(best), style: _Type.body(14)),
+            Text(saved ? labelPuttFeatherSaved() : labelPuttFeatherGoal(),
+                textAlign: TextAlign.center,
+                style: _Type.body(13,
+                    color: saved ? PuttPalette.yolk : PuttPalette.cream)),
+          ]),
+    );
+  }
+}
+
+String labelPuttBest(int best) => Intl.message("Personal best · $best",
+    args: [best],
+    name: "labelPuttBest",
+    desc: "Fewest strokes to finish this hole on this device");
+String labelPuttFeatherCarried() =>
+    Intl.message("Golden feather! Finish the hole to keep it.",
+        name: "labelPuttFeatherCarried",
+        desc: "After collecting a feather and before finishing");
+String labelPuttFeatherSaved() => Intl.message("Golden feather collected",
+    name: "labelPuttFeatherSaved",
+    desc: "Feather in the player's collection for this hole");
+String labelPuttCancelPull() => Intl.message("Release to cancel",
+    name: "labelPuttCancelPull", desc: "The current pull is too short to fire");
+
 class _PuttBottomRow extends StatelessWidget {
   final PuttMatch match;
   final PuttTargeting targeting;
-  final double scorecardWidth;
-  final int scorecardRows;
+  final double? power;
   final ValueListenable<bool>? busy;
   final ValueListenable<bool>? keyAiming;
   final ValueListenable<String?>? watching;
@@ -1723,9 +1825,8 @@ class _PuttBottomRow extends StatelessWidget {
   const _PuttBottomRow({
     required this.match,
     required this.targeting,
-    required this.scorecardWidth,
-    required this.scorecardRows,
     this.busy,
+    this.power,
     this.keyAiming,
     this.watching,
     required this.onTapSlot,
@@ -1734,51 +1835,39 @@ class _PuttBottomRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final spectator = match.isSpectator;
+    final value = power;
+    final slots = match.myInventory;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        IgnorePointer(
-          child: ValueListenableBuilder<bool>(
-            valueListenable: busy ?? const _Never(),
-            builder: (context, folded, _) => AnimatedSize(
-              duration: MediaQuery.maybeDisableAnimationsOf(context) == true
-                  ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.bottomLeft,
-              child: PuttScorecard(
-                match: match,
-                width: scorecardWidth,
-                maxRows: scorecardRows,
-                compact: folded,
+        Expanded(
+            child: IgnorePointer(
+          child: value != null
+              ? PuttPowerMeter(power: value, byKeys: keyAiming?.value ?? false)
+              : PuttHintLine(
+                  match: match,
+                  targeting: targeting,
+                  aiming: busy,
+                  keyAiming: keyAiming,
+                  watching: watching),
+        )),
+        if (!match.isSpectator)
+          // Keep the slots mounted so a pickup can animate from empty.
+          Offstage(
+            offstage: value != null || slots.isEmpty,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: PuttInventory(
+                slots: slots,
+                enabled: PuttTargeting.canUseNow(match),
+                activeSlot: targeting.armedSlot ?? targeting.pickingSlot,
+                highlightSlot: targeting.keySlot,
+                pickSerials: match.myPickSerials,
+                onTap: onTapSlot,
+                onSfx: onSfx,
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: IgnorePointer(
-            child: PuttHintLine(
-                match: match,
-                targeting: targeting,
-                aiming: busy,
-                keyAiming: keyAiming,
-                watching: watching),
-          ),
-        ),
-        if (!spectator) ...[
-          const SizedBox(width: 12),
-          PuttInventory(
-            slots: match.myInventory,
-            enabled: PuttTargeting.canUseNow(match),
-            activeSlot: targeting.armedSlot ?? targeting.pickingSlot,
-            highlightSlot: targeting.keySlot,
-            pickSerials: match.myPickSerials,
-            onTap: onTapSlot,
-            onSfx: onSfx,
-          ),
-        ],
       ],
     );
   }
@@ -1793,15 +1882,11 @@ class PuttScorecard extends StatelessWidget {
   final double width;
   final int maxRows;
 
-  /// Folded to my own line (while I aim or my egg rolls).
-  final bool compact;
-
   const PuttScorecard({
     super.key,
     required this.match,
     this.width = 240,
     this.maxRows = 8,
-    this.compact = false,
   });
 
   static const double _holeColumn = 40;
@@ -1828,18 +1913,14 @@ class PuttScorecard extends StatelessWidget {
           ? [...all.take(keep - 1), all[mine]]
           : all.take(keep).toList();
     }
-    if (compact) {
-      final mine = all.where((row) => row.playerId == match.localPlayerId);
-      shown = mine.isNotEmpty ? [mine.first] : all.take(1).toList();
-    }
-    final hidden = compact ? 0 : all.length - shown.length;
+    final hidden = all.length - shown.length;
     final header = _Type.label(9.5,
         color: PuttPalette.cream.withValues(alpha: 0.55), spacing: 0.9);
     // On a narrow screen (a phone held upright) the number columns give
     // way, so a row never runs out of room; the name keeps a sliver.
     final inner = width - 28; // the panel's padding and the row's
     final squeeze =
-        ((inner - 40) / (_holeColumn + _totalColumn)).clamp(0.4, 1.0);
+        ((inner - 64) / (_holeColumn + _totalColumn)).clamp(0.4, 1.0);
     final holeColumn = _holeColumn * squeeze;
     final totalColumn = _totalColumn * squeeze;
     return Container(
@@ -1851,36 +1932,35 @@ class PuttScorecard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!compact) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      labelPuttScorecard().toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _Type.label(10.5),
+          PuttCourseChip(match: match),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    labelPuttScorecard().toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _Type.label(10.5),
+                  ),
+                ),
+                for (final (label, width) in [
+                  (labelPuttScorecardHole(), holeColumn),
+                  (labelPuttScorecardTotal(), totalColumn),
+                ])
+                  SizedBox(
+                    width: width,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(label.toUpperCase(), style: header),
                     ),
                   ),
-                  for (final (label, width) in [
-                    (labelPuttScorecardHole(), holeColumn),
-                    (labelPuttScorecardTotal(), totalColumn),
-                  ])
-                    SizedBox(
-                      width: width,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(label.toUpperCase(), style: header),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-            const SizedBox(height: 5),
-          ],
+          ),
+          const SizedBox(height: 5),
           for (final row in shown)
             engine.isSpectator(row.playerId)
                 ? _ScorecardRow(
@@ -2020,12 +2100,8 @@ class _ScorecardRow extends StatelessWidget {
   }
 }
 
-/// The line at the bottom centre: what to do right now. The targeting
-/// prompt while a slot is armed, a short "not now" when a tap could not
-/// arm, "drag anywhere to aim" until the first putt and "let go to putt"
-/// while that first pull is on, the spectator note while watching. Where
-/// a keyboard is likely (desktop, a browser), the first line also names
-/// the keys once, and a pull held by the keys says how they putt.
+/// Brief opening instructions, targeting prompts and pickup notices. A
+/// spectator sees who is playing here.
 class PuttHintLine extends StatefulWidget {
   final PuttMatch match;
   final PuttTargeting targeting;
@@ -2070,8 +2146,10 @@ class PuttHintLine extends StatefulWidget {
 
 class _PuttHintLineState extends State<PuttHintLine>
     with SingleTickerProviderStateMixin {
-  /// How long a "not now" line stays up.
+  /// The feather and targeting notices share a single short-lived line.
   late final AnimationController _notice;
+  late bool _carrying;
+  bool _featherNotice = false;
 
   late int _noticeSerial;
 
@@ -2083,14 +2161,22 @@ class _PuttHintLineState extends State<PuttHintLine>
       duration: const Duration(milliseconds: 2600),
     );
     _noticeSerial = widget.targeting.noticeSerial;
+    _carrying = widget.match.hasFeather;
   }
 
   @override
   void didUpdateWidget(covariant PuttHintLine oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final carrying = widget.match.hasFeather;
+    if (!_carrying && carrying) {
+      _featherNotice = true;
+      _notice.forward(from: 0);
+    }
+    _carrying = carrying;
     final serial = widget.targeting.noticeSerial;
     if (serial != _noticeSerial) {
       _noticeSerial = serial;
+      _featherNotice = false;
       if (widget.targeting.notice != null) _notice.forward(from: 0);
     }
   }
@@ -2131,12 +2217,16 @@ class _PuttHintLineState extends State<PuttHintLine>
             detail: labelPuttTargetCancel(),
             accent: true,
           );
+        } else if (_featherNotice && _carrying && _notice.isAnimating) {
+          line = _HintPill(
+              key: const ValueKey('carrying'),
+              icon: Icons.auto_awesome_rounded,
+              text: labelPuttFeatherCarried(),
+              accent: true);
         } else if (notice != null && _notice.isAnimating) {
           line =
               _HintPill(key: ValueKey('notice-$_noticeSerial'), text: notice);
-        } else if (match.myShotReady &&
-            !match.hasPutted &&
-            targeting.picking == null) {
+        } else if (puttShowCoach(match) && targeting.picking == null) {
           final byKeys = keyAiming?.value ?? false;
           line = pulling && byKeys
               ? _HintPill(
@@ -2208,7 +2298,7 @@ class _HintPill extends StatelessWidget {
     return Container(
       key: const Key('putt-hint'),
       constraints: const BoxConstraints(maxWidth: 460),
-      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: _panel(
         alpha: 0.92,
         radius: 16,
@@ -2255,14 +2345,8 @@ class _HintPill extends StatelessWidget {
 
 // ---- the power-up carton ------------------------------------------------------------------
 
-/// The power-up inventory: three slots filled left to right, each power-up
-/// its icon on ink with the name and what it does in the tooltip; empty
-/// slots a dashed outline. The slot whose power-up waits for a spot or a
-/// player glows; the one the keyboard's Tab is on wears a ring. A "?" box's
-/// prize is told where it lands: its slot pops with a flash and says the
-/// prize's name over itself for a moment. (It was told by a big card in the
-/// middle of the screen, a slot machine's reel over the egg being played:
-/// in the way.)
+/// Show just the powers in hand. Keep the state for every slot so a
+/// pickup can play its sound and briefly show its name beside its icon.
 class PuttInventory extends StatelessWidget {
   final List<String> slots;
   final void Function(int slot, String effectId)? onTap;
@@ -2299,7 +2383,7 @@ class PuttInventory extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < PowerUpInventory.cap; i++) ...[
-          if (i > 0) const SizedBox(width: _slotGap),
+          if (i > 0) SizedBox(width: i < slots.length ? _slotGap : 0),
           _PowerSlot(
             index: i,
             effectId: i < slots.length ? slots[i] : null,
@@ -2450,17 +2534,7 @@ class _PowerSlotState extends State<_PowerSlot> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final effectId = widget.effectId;
     final key = Key('putt-slot-${widget.index}');
-    if (effectId == null) {
-      return Tooltip(
-        message: labelPuttEmptySlot(),
-        child: SizedBox(
-          key: key,
-          width: _slotSize,
-          height: _slotSize,
-          child: const CustomPaint(painter: _EmptySlotPainter()),
-        ),
-      );
-    }
+    if (effectId == null) return const SizedBox.shrink();
     final enabled = widget.enabled && widget.onTap != null;
     final active = widget.active;
     final name = puttPowerUpName(effectId);
@@ -2571,57 +2645,6 @@ class _PowerSlotState extends State<_PowerSlot> with TickerProviderStateMixin {
       ),
     );
   }
-}
-
-/// An empty slot: the carton's dashed outline over a faint ink fill, an
-/// empty egg cup (a faint egg's outline) in the middle.
-class _EmptySlotPainter extends CustomPainter {
-  const _EmptySlotPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-        (Offset.zero & size).deflate(1.5), const Radius.circular(16));
-    // Near solid, like the HUD's panels: at 0.55 the farm's flowers and
-    // fences showed through it.
-    canvas.drawRRect(
-        rrect, Paint()..color = PuttPalette.ink.withValues(alpha: 0.82));
-    // The cup: an egg's outline, broad at the base, narrower at the top.
-    final w = size.width * 0.17;
-    final h = size.height * 0.22;
-    final c = size.center(Offset.zero);
-    final egg = Path()
-      ..moveTo(c.dx, c.dy - h)
-      ..cubicTo(c.dx + w * 0.8, c.dy - h, c.dx + w * 1.12, c.dy + h * 0.1,
-          c.dx + w, c.dy + h * 0.38)
-      ..cubicTo(c.dx + w * 0.8, c.dy + h * 0.95, c.dx - w * 0.8,
-          c.dy + h * 0.95, c.dx - w, c.dy + h * 0.38)
-      ..cubicTo(c.dx - w * 1.12, c.dy + h * 0.1, c.dx - w * 0.8, c.dy - h, c.dx,
-          c.dy - h)
-      ..close();
-    canvas
-      ..drawPath(egg, Paint()..color = PuttPalette.cream.withValues(alpha: 0.1))
-      ..drawPath(
-          egg,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..color = PuttPalette.cream.withValues(alpha: 0.4));
-    final dash = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round
-      ..color = PuttPalette.cream.withValues(alpha: 0.7);
-    final path = Path()..addRRect(rrect);
-    for (final metric in path.computeMetrics()) {
-      for (var at = 0.0; at < metric.length; at += 10) {
-        canvas.drawPath(metric.extractPath(at, at + 5), dash);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_EmptySlotPainter oldDelegate) => false;
 }
 
 /// The picker a player power-up opens over the carton: the players it can
@@ -3013,34 +3036,30 @@ String tooltipPuttCameraClose() => Intl.message("Back in close (C)",
 
 String labelPuttBarHole() => Intl.message("Hole",
     name: "labelPuttBarHole",
-    desc: "Small label in the bar at the top of the game, over the hole's "
+    desc: "Label in the top left beside the hole's "
         "number in its course (e.g. 3/6)");
 
 String labelPuttBarPar() => Intl.message("Par",
     name: "labelPuttBarPar",
-    desc: "Small label in the bar at the top of the game, over the hole's "
+    desc: "Label in the top left beside the hole's "
         "par (the strokes it should take)");
 
 String labelPuttBarStrokes() => Intl.message("Strokes",
     name: "labelPuttBarStrokes",
-    desc: "Small label in the bar at the top of the game, over the strokes "
+    desc: "Label in the top left beside the strokes "
         "the player has taken on this hole");
 
 String labelPuttBarTime() => Intl.message("Time",
     name: "labelPuttBarTime",
-    desc: "Small label in the bar at the top of the game, over the time "
+    desc: "Accessible label for the time "
         "left on the hole's clock");
 
 String labelPuttHoleOf(int hole, int count) =>
     Intl.message("Hole $hole of $count",
         name: "labelPuttHoleOf",
         args: [hole, count],
-        desc: "Read out for the row of dots under the top bar, one per hole "
+        desc: "Read out for the dots on the scorecard, one per hole "
             "of the course: which hole is on the green, e.g. Hole 2 of 6");
-
-String labelPuttCourseDone() => Intl.message("Course done",
-    name: "labelPuttCourseDone",
-    desc: "Under the course's name while the group votes the next course");
 
 String labelPuttWatchingPlayer(String name) => Intl.message("Watching $name",
     name: "labelPuttWatchingPlayer",
@@ -3087,7 +3106,7 @@ String labelPuttKeyReleaseDetail() =>
 
 String labelPuttScorecard() => Intl.message("Scorecard",
     name: "labelPuttScorecard",
-    desc: "Title of the score panel in the bottom left corner of the game");
+    desc: "Title of the score panel opened from the top left of the game");
 
 String labelPuttScorecardMore(int count) => Intl.plural(count,
     one: "+$count more player",
@@ -3180,10 +3199,6 @@ String labelPuttYouName(String name) => Intl.message("$name (you)",
     args: [name],
     desc: "The scorecard marks the local player; the placeholder is their "
         "name");
-
-String labelPuttEmptySlot() => Intl.message("Empty slot",
-    name: "labelPuttEmptySlot",
-    desc: "Tooltip of an empty power-up inventory slot");
 
 String labelPuttLeaveGreen() => Intl.message("Leave the green",
     name: "labelPuttLeaveGreen",

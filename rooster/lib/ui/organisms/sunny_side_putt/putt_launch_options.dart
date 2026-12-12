@@ -7,6 +7,8 @@ import 'package:rooster/client/components/sunny_side_putt/core/rules.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/sunny_side_putt_courses.dart';
 
 import 'putt_course_preview.dart';
+import 'putt_feather_badge.dart';
+import 'putt_records.dart';
 
 /// The sheet's outcome.
 class PuttLaunchOptions {
@@ -28,7 +30,9 @@ class PuttLaunchOptions {
 Future<PuttLaunchOptions?> showPuttLaunchOptions(BuildContext context) {
   return showModalBottomSheet<PuttLaunchOptions>(
     context: context,
-    builder: (context) => const _PuttLaunchSheet(),
+    isScrollControlled: true,
+    builder: (context) =>
+        const SingleChildScrollView(child: _PuttLaunchSheet()),
   );
 }
 
@@ -40,6 +44,7 @@ class _PuttLaunchSheet extends StatefulWidget {
 }
 
 class _PuttLaunchSheetState extends State<_PuttLaunchSheet> {
+  final _records = PuttRecords();
   GameMode _mode = GameMode.casual;
   int _tournamentCount = 3;
   String? _courseId;
@@ -137,7 +142,10 @@ class _PuttLaunchSheetState extends State<_PuttLaunchSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            Text(labelPuttFeatherGoal(),
+                style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 12),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(PuttLaunchOptions(
                 mode: _mode,
@@ -197,7 +205,17 @@ class _PuttLaunchSheetState extends State<_PuttLaunchSheet> {
                       aspectRatio: puttPreviewSize.aspectRatio,
                       child: Icon(Icons.casino_outlined,
                           size: 40, color: scheme.onSurfaceVariant))
-                  : PuttHolePreview(hole: course.holes.first.hole),
+                  : Stack(children: [
+                      PuttHolePreview(hole: course.holes.first.hole),
+                      Positioned(
+                          bottom: 3,
+                          right: 3,
+                          child: PuttFeatherBadge(
+                            count: _records
+                                .count(course.holes.map((h) => h.hole.id)),
+                            total: course.holes.length,
+                          )),
+                    ]),
               const SizedBox(height: 4),
               Text(
                 course?.displayName() ?? labelPuttSurpriseCourse,

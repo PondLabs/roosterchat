@@ -1,15 +1,18 @@
 // The course itself: the mown turf (one texture carrying stripes, the
-// rails' contact shadows, the shores, the silo's spiral and the nest's
-// shade), the wooden table it sits on, timber rails (the outer fence set
+// rails' contact shadows, the shores and the silo's spiral), the
+// wooden table it sits on, timber rails (the outer fence set
 // outside the green so its face is where the physics' line is), rubber
 // bumpers, boulders, ponds that ripple, speed belts whose chevrons run,
 // rabbit holes, the silo, the "?" crates' face, the straw nest with its
 // flag, the tee mat and the sign beside it with the hole's number.
 part of '../putt_world3d.dart';
 
-/// How high the table stands over the meadow: the green is a raised
-/// diorama, its wooden skirt showing on the near side.
-const double _tableHeight = 1.4;
+/// Room for a full egg below the rim, even standing on its end.
+const double _cupDepth = 2.1;
+
+/// The lowest greens sit in a half-unit hollow. Keep the meadow below
+/// their cup floors too, with clearance for the depth buffer.
+const double _tableHeight = _cupDepth + 0.6;
 
 /// The rails: the outer fence's thickness (set outside the green) and the
 /// inner walls' (centred on the physics' line, slim so an egg touching it
@@ -39,8 +42,7 @@ mixin _LawnPaint {
   /// The lawn's texture: mown stripes across the tee-to-nest line, a
   /// darker fringe at the edge, contact shade along every rail, rock and
   /// bumper, sandy shores around the ponds (their beds darker), the
-  /// silo's spiral pull, the rabbit holes' dug earth and the nest's ring
-  /// of shade.
+  /// silo's spiral pull and the rabbit holes' dug earth.
   _Bitmap _lawnBitmap() {
     final bounds = hole.bounds;
     final dx = math.max(bounds.width, 0.001);
@@ -65,7 +67,7 @@ mixin _LawnPaint {
 
     // The contact shade: the nearest rail-ish edge per texel, walked only
     // inside each piece's own neighbourhood.
-    final shadeReach = 1.1;
+    const shadeReach = 1.35;
     final nearest = Float32List(width * height)
       ..fillRange(0, width * height, 99);
     void stampDistance(Rect box, double Function(Vec2 point) distanceOf) {
@@ -117,19 +119,27 @@ mixin _LawnPaint {
 
     final toNest = hole.nest.position - hole.tee;
     final axis = toNest.normalized(const Vec2(1, 0));
-    const stripe = 2.6;
+    final across = axis.perpendicular;
+    // Two crossing passes of the mower. Centre a diamond on the tee and
+    // soften the seams by a texel so they stay quiet as the camera pans.
+    const tile = 4.8;
+    final seam = math.max(texelX, texelZ);
+    double pass(double d) {
+      final offset = (d + tile / 2) % (2 * tile);
+      return _softBand((offset - tile).abs(), tile / 2, seam);
+    }
 
     for (var row = 0; row < height; row++) {
       for (var col = 0; col < width; col++) {
         final point = worldAt(col, row);
-        // Mown stripes across the line of play.
-        final along = (point - hole.tee).dot(axis);
-        final band = (along / stripe).floor().isEven;
-        var color = band ? theme.turfLight : theme.turfDark;
-        // The turf's grain: patches and blades.
+        final delta = point - hole.tee;
+        final along = delta.dot(axis);
+        final side = delta.dot(across);
+        final cut = pass(along + side) * 0.55 + pass(along - side) * 0.45;
+        var color = _mix(theme.turfLight, theme.turfDark, cut);
         final patch = _fbm(point.x * 0.35, point.y * 0.35, seed);
         final blade = _hash2(col, row, seed);
-        color = _shade(color, 0.94 + patch * 0.1 + (blade - 0.5) * 0.05);
+        color = _shade(color, 0.95 + patch * 0.1 + (blade - 0.5) * 0.035);
 
         // Garden: ground the egg can never reach (walled-off corners).
         if (!_reach.reachableAt(point)) {
@@ -139,23 +149,16 @@ mixin _LawnPaint {
           continue;
         }
 
-        // The fringe at the green's edge.
-        final edge = math.min(
-          math.min(point.x - bounds.min.x, bounds.max.x - point.x),
-          math.min(point.y - bounds.min.y, bounds.max.y - point.y),
-        );
-        final fringe = _softBand(edge, 0.55, 0.3);
-        if (fringe > 0) color = _mix(color, theme.turfFringe, fringe * 0.7);
-
-        // Contact shade along rails and rocks, and a tight dark line at
-        // their feet that seats them on the turf.
+        // A close-cut collar follows the playable outline, including the
+        // insides of doglegs and the circular islands round bumpers.
         final contact = nearest[row * width + col];
         if (contact < shadeReach) {
-          final k = math.pow(1 - contact / shadeReach, 1.6).toDouble();
-          color = _mix(color, _Farm.turfShade, k * 0.55);
-          if (contact < 0.22) {
-            color = _shade(color, 0.78 + 0.22 * (contact / 0.22));
-          }
+          final fringe = _softBand(contact, 0.76, seam);
+          color = _mix(color, theme.turfFringe, fringe * 0.83);
+          final piping = _softBand((contact - 0.8).abs(), 0.055, seam);
+          color = _mix(color, 0xC9ED96, piping * 0.62);
+          final shade = 1 - contact / shadeReach;
+          color = _shade(color, 1 - 0.44 * shade * shade);
         }
         bitmap.set(col, row, color);
       }
@@ -235,6 +238,9 @@ mixin _LawnPaint {
       final sunLength = math.sqrt(sx * sx + sy * sy + sz * sz);
       final lx = sx / sunLength, ly = sy / sunLength, lz = sz / sunLength;
       for (final hill in hole.hills) {
+        // Let the mesh lighting describe a slope centred on the cup.
+        // Mown circles here look like a second, much wider opening.
+        if (hill.a == hole.nest.position && hill.b == hill.a) continue;
         final reach = hill.reach;
         final c0 =
             colOf(math.min(hill.a.x, hill.b.x) - reach).clamp(0, width - 1);
@@ -376,25 +382,6 @@ mixin _LawnPaint {
       }
     }
 
-    // The nest: a dish of shade deepening toward the cup (the green worn
-    // down round it), and a dark ring of turf at its rim.
-    final nest = hole.nest;
-    final reach = nest.radius * 1.9;
-    final c0 = colOf(nest.position.x - reach).clamp(0, width - 1);
-    final c1 = colOf(nest.position.x + reach).clamp(0, width - 1);
-    final r0 = rowOf(nest.position.y + reach).clamp(0, height - 1);
-    final r1 = rowOf(nest.position.y - reach).clamp(0, height - 1);
-    for (var row = r0; row <= r1; row++) {
-      for (var col = c0; col <= c1; col++) {
-        final d = worldAt(col, row).distanceTo(nest.position);
-        final k = _softBand(d, nest.radius * 1.4, nest.radius * 0.5);
-        if (k > 0) bitmap.blend(col, row, _Farm.turfShade, k * 0.45);
-        final rim = 1 - ((d - nest.radius * 1.04) / (nest.radius * 0.12)).abs();
-        if (rim > 0)
-          bitmap.blend(col, row, 0x24401A, rim.clamp(0.0, 1.0) * 0.6);
-      }
-    }
-
     return bitmap;
   }
 
@@ -452,19 +439,12 @@ _Turf _prepareTurf(_TurfJob job) => (
       arrays: job.shape.topArrays(turf: true, relief: job.hole),
     );
 
+/// The turf and the cup share this ring, leaving the opening clear.
+const int _cupSegments = 48;
+
 /// Builds one hole's course pieces. Every piece is a fresh subtree the
-/// world parents under its kind group; the hole's animated pieces register
-/// with [animated].
-/// How deep the nest's cup runs below the turf: room for a holed egg and
-/// the chick to drop out of sight. As deep as the wide nest it used to be
-/// (radius 1.7) however narrow it is now: a hole, not a dish.
-double _nestCupDepth(double radius) => math.max(radius * 0.8, 1.36);
-
-/// The cup's inside, drawn before the opening's depth (and both before the
-/// turf and everything else): see [_CourseKit.nest].
-const int _cupOrder = -2;
-const int _openingOrder = -1;
-
+/// world parents under its kind group. Its animated pieces register with
+/// [animated].
 class _CourseKit with _LawnPaint {
   _CourseKit(this.hole,
       {required this.eggRadius,
@@ -553,7 +533,7 @@ class _CourseKit with _LawnPaint {
       tjs.MeshStandardMaterial({
         tjs.MaterialProperty.map: _lawnTexture(),
         tjs.MaterialProperty.normalMap: blades,
-        tjs.MaterialProperty.normalScale: tjs.Vector2(0.55, 0.55),
+        tjs.MaterialProperty.normalScale: tjs.Vector2(0.33, 0.33),
         tjs.MaterialProperty.roughness: 0.96,
         tjs.MaterialProperty.metalness: 0.0,
       }),
@@ -637,18 +617,26 @@ class _CourseKit with _LawnPaint {
           hole.tierHeightAt(spot + (center - spot).normalized(Vec2.zero) * 0.6);
       final tall = rise + _railHeight + 0.42;
       posts.add(
-        tjs.BoxGeometry(0.82, tall, 0.82),
+        _bevelBox(0.82, tall, 0.82, bevel: 0.065),
         _place(at.x, tall / 2, at.y),
         _Farm.post,
         baseShade: 0.82,
       );
+      // A shoe at turf level and a painted lip beneath the weather cap.
+      posts
+        ..add(_bevelBox(0.9, 0.19, 0.9, bevel: 0.04),
+            _place(at.x, rise + 0.13, at.y), _Farm.wood)
+        ..add(_bevelBox(0.94, 0.14, 0.94, bevel: 0.04),
+            _place(at.x, tall - 0.022, at.y), _Farm.barnRedDark)
+        ..add(tjs.SphereGeometry(0.102, 8, 5), _place(at.x, tall + 0.408, at.y),
+            _Farm.strawLight);
       posts.add(
-        tjg.ConeGeometry(0.62, 0.42, 4),
+        tjg.ConeGeometry(0.66, 0.42, 4),
         _place(at.x, tall + 0.21, at.y, yaw: math.pi / 4),
         _Farm.barnRed,
       );
     }
-    final postMesh = posts.mesh('table-posts');
+    final postMesh = posts.mesh('table-posts', flat: false);
     if (postMesh != null) group.add(postMesh);
     return group;
   }
@@ -1055,39 +1043,36 @@ class _CourseKit with _LawnPaint {
           'uv', tjs.Float32BufferAttribute.fromList(uvs, 2, false));
   }
 
-  /// The corn hedge's top: tassels standing up along it, leaves arching
-  /// out of its sides, a cob here and there (in the rail's own frame). A
-  /// piece too short for a tassel (a sliver where a hedge ends on a tier's
-  /// edge) carries none.
+  /// Pairs of leaves and little cobs along the corn hedge. Leave the
+  /// short slivers where a hedge ends on a tier's edge bare.
   tjs.Object3D _cornTop(double length, double thickness) {
     final merged = _Merged();
     final rand = _Rand(_seedOf('${hole.id}/corn/$length'));
     for (var x = -length / 2 + 0.3; x < length / 2 - 0.2; x += 0.62) {
-      final h = rand.range(0.22, 0.4);
-      merged.add(
-          tjg.ConeGeometry(0.07, h, 4),
-          _place(x + rand.range(-0.1, 0.1), _railHeight + 0.1 + h / 2,
-              rand.range(-0.08, 0.08)),
-          rand.chance(0.5) ? 0xD9B76A : 0xE8CC80);
+      final h = rand.range(0.21, 0.36);
+      final stalk = x + rand.range(-0.08, 0.08);
+      final cap = _railHeight + thickness * 0.28;
+      final green = rand.chance(0.5) ? 0x699C28 : 0x87BD3B;
+      // Start both blades inside the cap, including on the thin dividers.
       for (final side in [-1.0, 1.0]) {
-        if (!rand.chance(0.55)) continue;
         merged.add(
-            tjs.BoxGeometry(0.5, 0.025, 0.11),
-            _place(x, _railHeight * rand.range(0.55, 0.95),
-                side * (thickness / 2 + 0.12),
-                yaw: side * math.pi / 2 + rand.range(-0.4, 0.4), roll: -0.45),
-            rand.chance(0.5) ? 0x5E9A35 : 0x79B145);
+            _cornBlade(thickness * 0.54 + 0.20, 0.247),
+            _place(stalk, cap, 0,
+                yaw: -side * math.pi / 2 + rand.range(-0.52, 0.52),
+                roll: rand.range(0.04, 0.37)),
+            green,
+            baseShade: 0.69);
       }
-      if (rand.chance(0.16)) {
+      if (rand.chance(0.45)) {
         merged.add(
-            tjg.CylinderGeometry(0.07, 0.09, 0.32, 6),
-            _place(x, _railHeight * 0.72,
-                (rand.chance(0.5) ? 1 : -1) * (thickness / 2 + 0.05),
-                tilt: 0.3),
-            0xF2C845);
+            _softBall(),
+            _place(stalk, cap + h * 0.38, 0,
+                roll: 0.32, sx: 0.074, sy: h * 0.72, sz: 0.077),
+            0xF4C635,
+            baseShade: 0.65);
       }
     }
-    return merged.mesh('wall-corn', flat: true) ??
+    return merged.mesh('wall-corn', flat: false) ??
         (tjs.Group()..name = 'wall-corn');
   }
 
@@ -1247,13 +1232,14 @@ class _CourseKit with _LawnPaint {
     }
     final rubber =
         _matte(PuttPalette.comb.toARGB32() & 0xFFFFFF, roughness: 0.42);
-    final body = tjs.Mesh(tjs.BoxGeometry(length, height, thickness), rubber)
-      ..name = 'bumper-body'
-      ..position.y = height / 2
-      ..castShadow = true
-      ..receiveShadow = true;
+    final body =
+        tjs.Mesh(_bevelBox(length, height, thickness, bevel: 0.12), rubber)
+          ..name = 'bumper-body'
+          ..position.y = height / 2
+          ..castShadow = true
+          ..receiveShadow = true;
     final band = tjs.Mesh(
-      tjs.BoxGeometry(length + 0.02, 0.14, thickness + 0.04),
+      _bevelBox(length + 0.02, 0.14, thickness + 0.04, bevel: 0.035),
       _matte(_Farm.trim, roughness: 0.5),
     )
       ..name = 'bumper-band'
@@ -1264,8 +1250,17 @@ class _CourseKit with _LawnPaint {
     final yolk = _matte(_hexOf(PuttPalette.yolk), roughness: 0.4);
     for (final end in [-length / 2, length / 2]) {
       final cap = tjs.Mesh(
-        tjg.CylinderGeometry(
-            thickness * 0.62, thickness * 0.62, height + 0.12, 18),
+        _turned(const [
+          (0.0, -0.37),
+          (0.23, -0.37),
+          (0.28, -0.32),
+          (0.28, 0.26),
+          (0.26, 0.34),
+          (0.19, 0.37),
+          (0.1, 0.37),
+          (0.07, 0.33),
+          (0.0, 0.33)
+        ], sides: 16),
         yolk,
       )
         ..name = 'bumper-ring'
@@ -1291,13 +1286,12 @@ class _CourseKit with _LawnPaint {
           arc.center.y + math.sin(a1) * arc.radius);
       final run = b - a;
       final mid = (a + b) * 0.5;
-      group
-          .add(tjs.Mesh(tjs.BoxGeometry(run.length + 0.2, height, 0.44), rubber)
-            ..name = 'bumper-body'
-            ..rotation.y = -math.atan2(run.y, run.x)
-            ..position.setValues(mid.x, height / 2, mid.y)
-            ..castShadow = true
-            ..receiveShadow = true);
+      group.add(tjs.Mesh(_bevelBox(run.length + 0.2, height, 0.44), rubber)
+        ..name = 'bumper-body'
+        ..rotation.y = -math.atan2(run.y, run.x)
+        ..position.setValues(mid.x, height / 2, mid.y)
+        ..castShadow = true
+        ..receiveShadow = true);
     }
     final yolk = _matte(_hexOf(PuttPalette.yolk), roughness: 0.4);
     for (final angle in [arc.startAngle, arc.startAngle + arc.sweep]) {
@@ -1319,7 +1313,17 @@ class _CourseKit with _LawnPaint {
       ..position.setValues(at.x, 0, at.y);
     const height = 0.7;
     final body = tjs.Mesh(
-      tjg.CylinderGeometry(radius * 0.98, radius, height, 32),
+      _turned([
+        (0.0, -0.35),
+        (radius * 0.86, -0.35),
+        (radius * 0.97, -0.29),
+        (radius, -0.19),
+        (radius, 0.12),
+        (radius * 0.97, 0.2),
+        (radius * 0.88, 0.24),
+        (radius * 0.88, 0.35),
+        (0.0, 0.35)
+      ], sides: 32),
       _matte(_hexOf(PuttPalette.comb), roughness: 0.42),
     )
       ..name = 'bumper-body'
@@ -1327,19 +1331,33 @@ class _CourseKit with _LawnPaint {
       ..castShadow = true
       ..receiveShadow = true;
     final cap = tjs.Mesh(
-      tjg.CylinderGeometry(radius * 0.86, radius * 0.98, 0.22, 32),
+      _turned([
+        (0.0, -0.11),
+        (radius * 0.91, -0.11),
+        (radius * 0.96, -0.05),
+        (radius * 0.94, 0.035),
+        (radius * 0.81, 0.1),
+        (radius * 0.52, 0.116),
+        (0.0, 0.145)
+      ], sides: 32),
       _matte(_Farm.trim, roughness: 0.5),
     )
       ..name = 'bumper-cap'
       ..position.y = height + 0.11
       ..castShadow = true;
     final ring = tjs.Mesh(
-      tjg.TorusGeometry(radius * 0.55, 0.09, 8, 32),
+      _turned([
+        (0.0, 0.01),
+        (radius * 0.56, 0.01),
+        (radius * 0.59, 0.055),
+        (radius * 0.52, 0.12),
+        (radius * 0.33, 0.16),
+        (0.0, 0.175)
+      ], sides: 32),
       _matte(_hexOf(PuttPalette.yolk), roughness: 0.4),
     )
       ..name = 'bumper-ring'
-      ..rotation.x = math.pi / 2
-      ..position.y = height + 0.23;
+      ..position.y = height + 0.21;
     group
       ..add(body)
       ..add(cap)
@@ -1489,6 +1507,20 @@ class _CourseKit with _LawnPaint {
         ..position.y = 0.34 + tankHeight * at);
     }
     group.add(bands);
+    final ladder = _Merged();
+    for (final side in [-1.0, 1.0]) {
+      ladder.add(
+          tjg.CylinderGeometry(0.04, 0.045, tankHeight, 7),
+          _place(side * 0.22, tankHeight / 2 + 0.38, tankRadius + 0.105),
+          0x654336);
+    }
+    for (var y = 0.59; y < tankHeight + 0.32; y += 0.38) {
+      ladder.add(tjg.CylinderGeometry(0.032, 0.032, 0.45, 6),
+          _place(0, y, tankRadius + 0.105, roll: math.pi / 2), _Farm.metalDark);
+    }
+    ladder.add(tjg.TorusGeometry(tankRadius * 1.036, 0.085, 7, 36),
+        _place(0, tankHeight + 0.34, 0, tilt: math.pi / 2), _Farm.barnRed);
+    group.add(ladder.mesh('silo-ladder', flat: false)!);
     // A comb-red cap on the roof's crown.
     group.add(tjs.Mesh(
       tjg.ConeGeometry(0.22, 0.4, 12),
@@ -1666,7 +1698,7 @@ class _CourseKit with _LawnPaint {
               segments: 14,
               thetaStart: 0.4,
               thetaLength: math.pi * 2 - 0.8),
-          _place(spot.x, 0.07, spot.y,
+          _place(spot.x, 0.109, spot.y,
               yaw: _rand.range(0, 6.28),
               tilt: -math.pi / 2,
               sx: size,
@@ -1677,15 +1709,12 @@ class _CourseKit with _LawnPaint {
           variation: 0.12,
         );
         if (_rand.chance(0.45)) {
-          lilies.add(
-            tjg.IcosahedronGeometry(0.14, 0),
-            _place(spot.x + 0.1, 0.16, spot.y, sy: 0.6),
-            _Farm.flowerPink,
-          );
+          _lilyFlower(lilies, _place(spot.x + 0.08, 0.126, spot.y), size);
         }
         placed++;
       }
-      final lilyMesh = lilies.mesh('water-lilies', castShadow: false);
+      final lilyMesh =
+          lilies.mesh('water-lilies', flat: false, castShadow: false);
       if (lilyMesh != null) group.add(lilyMesh);
     }
     return group;
@@ -1704,12 +1733,23 @@ class _CourseKit with _LawnPaint {
       ..rotation.y = -math.atan2(run.y, run.x)
       ..position.setValues(mid.x, 0, mid.y);
     final frame = tjs.Mesh(
-      tjs.BoxGeometry(length + 0.3, 0.06, strip.width + 0.3),
+      _bevelBox(length + 0.3, 0.06, strip.width + 0.3),
       _timber,
     )
       ..name = 'boost-frame'
       ..position.y = 0.03
       ..receiveShadow = true;
+    final guides = _Merged();
+    for (final side in [-1.0, 1.0]) {
+      final z = side * (strip.width / 2 + 0.08);
+      guides.add(_bevelBox(length, 0.12, 0.11, bevel: 0.028),
+          _place(0, 0.068, z), _Farm.woodTop);
+      for (final end in [-1.0, 1.0]) {
+        guides.add(tjg.CylinderGeometry(0.067, 0.087, 0.06, 8),
+            _place(end * (length / 2 - 0.08), 0.13, z), _Farm.metalDark);
+      }
+    }
+    group.add(guides.mesh('boost-guides', flat: false, castShadow: false)!);
     final chevrons = _chevronTexture()
       ..repeat
           .setValues(math.max(1, (length / strip.width).roundToDouble()), 1);
@@ -1768,15 +1808,20 @@ class _CourseKit with _LawnPaint {
     final group = tjs.Group()
       ..name = 'portal'
       ..position.setValues(at.x, 0, at.y);
-    final mound = tjs.Mesh(
-      tjg.TorusGeometry(radius * 1.08, radius * 0.22, 8, 28),
-      _matte(0x7A532E, roughness: 0.95, flat: true),
-    )
-      ..name = 'portal-mound'
-      ..rotation.x = math.pi / 2
-      ..scale.setValues(1, 1, 0.55)
-      ..castShadow = true
-      ..receiveShadow = true;
+    final rim = _Merged()
+      ..add(tjg.TorusGeometry(radius * 1.08, radius * 0.21, 8, 32),
+          _place(0, 0, 0, tilt: math.pi / 2, sz: 0.6), 0x754425);
+    for (var i = 0; i < 16; i++) {
+      final a = i * math.pi / 8;
+      final h = radius * (0.13 + 0.045 * math.sin(5 * a));
+      rim.add(
+          _softBall(),
+          _place(radius * 1.16 * math.cos(a), 0, radius * 1.16 * math.sin(a),
+              yaw: -a, sx: radius * 0.19, sy: h, sz: radius * 0.255),
+          i.isEven ? 0xB67B4A : 0xD69B5A,
+          baseShade: 0.62);
+    }
+    final mound = rim.mesh('portal-mound', flat: false)!;
     final burrow = tjs.Mesh(
       tjg.CircleGeometry(radius: radius, segments: 32),
       _unlit(0x120C08),
@@ -1812,6 +1857,57 @@ class _CourseKit with _LawnPaint {
     return group;
   }
 
+  /// Gold leaf, with a dashed pickup circle on the slope below. A camera
+  /// facing vane keeps its silhouette even when looking straight down.
+  tjs.Group goldenFeather(Vec2 at, _Ground ground) {
+    final group = tjs.Group()
+      ..name = 'golden-feather'
+      ..visible = false
+      ..position.setValues(at.x, ground.at(at), at.y);
+    final texture = _paintedTexture(192, 192, 0, (canvas, size) {
+      canvas.scale(3);
+      paintPuttFeather(canvas, const ui.Rect.fromLTWH(4, 4, 56, 56));
+      final shine = ui.Paint()..color = const ui.Color(0xFFFFFEDE);
+      for (final (x, y, r) in [(13.0, 15.0, 7.0), (51.0, 47.0, 8.0)]) {
+        canvas.drawPath(
+            ui.Path()
+              ..moveTo(x, y - r)
+              ..quadraticBezierTo(x + 1, y - 1, x + r, y)
+              ..quadraticBezierTo(x + 1, y + 1, x, y + r)
+              ..quadraticBezierTo(x - 1, y + 1, x - r, y)
+              ..quadraticBezierTo(x - 1, y - 1, x, y - r),
+            shine);
+      }
+    }, transparent: true);
+    final vane = _Billboard(map: texture, opacity: 1)
+      ..name = 'golden-vane'
+      ..scale.setValues(2.3, 2.3, 1)
+      ..renderOrder = 3;
+    final base = tjs.Group()..quaternion.setFrom(ground.tiltAt(at));
+    const r = HoleDef.featherRadius;
+    base.add(tjs.Mesh(tjg.CircleGeometry(radius: r, segments: 32),
+        _unlit(0x9F4909, opacity: 0.36, depthWrite: false))
+      ..rotation.x = -math.pi / 2
+      ..position.y = 0.035);
+    final ring = tjs.Mesh(_dashedRing(r - 0.11, r, 12, 0.75),
+        _unlit(0xFFF49A, opacity: 0.98, depthWrite: false))
+      ..rotation.x = -math.pi / 2
+      ..position.y = 0.052
+      ..renderOrder = 2;
+    base.add(ring);
+    group
+      ..add(base)
+      ..add(vane);
+    animated.add(_AnimatedBy((time, dt) {
+      if (!group.visible) return;
+      final phase = rig.reduceMotion ? 0.0 : time * 2.8;
+      vane.position.y = 1.22 + 0.14 * math.sin(phase);
+      vane.roll = 0.14 * math.cos(phase);
+      ring.rotation.z = phase * 0.23;
+    }));
+    return group;
+  }
+
   // ---- crates ---------------------------------------------------------------------------------
 
   /// The "?" crates' face: a yolk carton side with a cream question mark
@@ -1820,7 +1916,7 @@ class _CourseKit with _LawnPaint {
     return _crateFace ??=
         _paintedTexture(128, 128, _hexOf(PuttPalette.yolk), (canvas, size) {
       final edge = ui.Paint()
-        ..color = const ui.Color(0xFFD9780C)
+        ..color = const ui.Color(0xFFAB4704)
         ..style = ui.PaintingStyle.stroke
         ..strokeWidth = 10;
       canvas.drawRRect(
@@ -1830,6 +1926,27 @@ class _CourseKit with _LawnPaint {
         ),
         edge,
       );
+      // Glossy enamel face, with four corner studs.
+      canvas.drawRRect(
+          ui.RRect.fromRectAndRadius(const ui.Rect.fromLTWH(10, 10, 108, 108),
+              const ui.Radius.circular(13)),
+          ui.Paint()
+            ..shader = ui.Gradient.linear(
+                const ui.Offset(64, 10), const ui.Offset(64, 118), const [
+              ui.Color(0xFFFFDC49),
+              ui.Color(0xFFFF8706),
+              ui.Color(0xFFDE5704)
+            ], const [
+              0,
+              0.6,
+              1
+            ]));
+      for (final x in [20.0, 108.0]) {
+        for (final y in [20.0, 108.0]) {
+          canvas.drawCircle(ui.Offset(x, y), 4,
+              ui.Paint()..color = const ui.Color(0xFFFFED95));
+        }
+      }
       final builder = ui.ParagraphBuilder(ui.ParagraphStyle(
         textAlign: ui.TextAlign.center,
         fontFamily: 'Sora',
@@ -1855,40 +1972,42 @@ class _CourseKit with _LawnPaint {
 
   // ---- the nest and its flag --------------------------------------------------------------------
 
-  /// The nest: a cup sunk into the green (a dark opening flush with the
-  /// turf, a wall falling away to a floor), straw lining its rim, and the
-  /// flag on its far rim flying the hole's number.
-  ///
-  /// The turf is one mesh, not cut: the cup's inside is drawn first
-  /// ([_cupOrder]), then an invisible disc at the opening writes the
-  /// turf's depth there ([_openingOrder]), so the turf drawn after it
-  /// fails the depth test over the opening and the cup shows through.
-  /// Anything drawn after that disc is cut at the turf line there, so what
-  /// goes down into the cup (a holed egg, the chick) draws with the cup's
-  /// inside, at [_cupOrder].
+  /// The turf ends at the lip. The near wall hides the egg as it falls
+  /// while the far wall and the straw on the floor stay visible from above.
   tjs.Group nest({String? label}) {
     final nest = hole.nest;
     final group = tjs.Group()
       ..name = 'nest'
       ..position.setValues(nest.position.x, 0, nest.position.y);
     final r = nest.radius;
-    final depth = _nestCupDepth(r);
-    // The wall: the inside of a slightly tapered tube, earth lit on the
-    // sun's side at the top, falling to near black at the floor.
-    final wallGeometry = tjg.CylinderGeometry(r, r * 0.92, depth, 48, 3, true)
-      ..translate(0, -depth / 2, 0);
+    const depth = _cupDepth;
+    // Depth, radius and colour of each ring. The turf curls down to
+    // a band of cut roots above the darker, tapered earth.
+    const profile = [
+      (0.0, 1.0, 0x7FB337),
+      (0.045, 0.99, 0x385315),
+      (0.06, 0.98, 0xDC9638),
+      (0.12, 0.96, 0x995421),
+      (0.14, 0.96, 0x522611),
+      (0.23, 0.95, 0x824229),
+      (0.47, 0.94, 0x492316),
+      (0.78, 0.93, 0x25120C),
+      (1.0, 0.92, 0x120A06),
+    ];
+    final wallGeometry = tjg.CylinderGeometry(
+        r, r, depth, _cupSegments, profile.length - 1, true);
     final wallPosition =
         wallGeometry.attributes['position'] as tjs.BufferAttribute;
     final wallColors = <double>[];
     for (var i = 0; i < wallPosition.count; i++) {
-      final x = wallPosition.getX(i)!.toDouble() / r;
-      final z = wallPosition.getZ(i)!.toDouble() / r;
-      final down = -wallPosition.getY(i)!.toDouble() / depth;
-      // The wall lit toward the sun's side (the far side's inside faces
-      // the camera most of the time), the floor's end in shadow.
-      final lit = (0.5 + 0.5 * (-z * 0.7 - x * 0.3)).clamp(0.0, 1.0);
-      final color = _lin(_mix(_mix(0x4A2E18, 0x8A5E36, lit), 0x120A05,
-          math.pow(down, 0.7).toDouble()));
+      final x = wallPosition.getX(i)!.toDouble();
+      final z = wallPosition.getZ(i)!.toDouble();
+      final row = ((0.5 - wallPosition.getY(i)! / depth) * (profile.length - 1))
+          .round();
+      final (down, scale, earth) = profile[row];
+      wallPosition.setXYZ(i, x * scale, -down * depth, z * scale);
+      final lit = (0.8 - (z * 0.23 + x * 0.12) / r).clamp(0.0, 1.0);
+      final color = _lin(_mix(0x100809, earth, lit));
       wallColors.addAll([color.red, color.green, color.blue]);
     }
     wallGeometry.setAttributeFromString(
@@ -1899,67 +2018,41 @@ class _CourseKit with _LawnPaint {
         tjs.MaterialProperty.vertexColors: true,
         tjs.MaterialProperty.side: tjs.BackSide,
       }),
-    )
-      ..name = 'nest-cup-wall'
-      ..renderOrder = _cupOrder);
+    )..name = 'nest-cup-wall');
     // The floor: dark earth with a few strands of straw.
     group.add(tjs.Mesh(
-      tjg.CircleGeometry(radius: r * 0.92, segments: 48),
+      tjg.CircleGeometry(radius: r * profile.last.$2, segments: _cupSegments),
       tjs.MeshBasicMaterial({
         tjs.MaterialProperty.map: _cupTexture(),
       }),
     )
       ..name = 'nest-cup'
       ..rotation.x = -math.pi / 2
-      ..position.y = -depth
-      ..renderOrder = _cupOrder);
-    // The opening: no colour, only the turf's depth (lifted a hair and
-    // pulled nearer by polygon offset, so the turf under it never wins a
-    // tie). No more: what lies on the turf over it (an egg rolling over
-    // the lip) must not be cut by it.
-    group.add(tjs.Mesh(
-      tjg.CircleGeometry(radius: r, segments: 48),
-      tjs.MeshBasicMaterial({
-        tjs.MaterialProperty.colorWrite: false,
-        tjs.MaterialProperty.polygonOffset: true,
-        tjs.MaterialProperty.polygonOffsetFactor: -1.0,
-        tjs.MaterialProperty.polygonOffsetUnits: -1.0,
-      }),
-    )
-      ..name = 'nest-opening'
-      ..rotation.x = -math.pi / 2
-      ..position.y = 0.005
-      ..renderOrder = _openingOrder);
+      ..position.y = -depth);
 
-    // The straw: a low, lumpy ring lining the rim (outside the opening, so
-    // the hole stays a hole), and strands lying on the turf round it.
+    // Seat the inner edge of the straw on the same ring as the cut.
+    // Short strands follow the lip without spilling onto the green.
     final straw = _Merged();
-    final torus = tjg.TorusGeometry(r * 1.1, r * 0.09, 8, 48);
-    final position = torus.attributes['position'] as tjs.BufferAttribute;
-    for (var i = 0; i < position.count; i++) {
-      final x = position.getX(i)!.toDouble();
-      final y = position.getY(i)!.toDouble();
-      final z = position.getZ(i)!.toDouble();
-      final k =
-          1 + (_hash2((x * 40).round(), (y * 40).round(), 5) - 0.5) * 0.08;
-      position.setXYZ(i, x * k, y * k, z * k);
-    }
+    final tube = r * 0.04;
     straw.add(
-        torus, _place(0, r * 0.02, 0, tilt: math.pi / 2, sz: 0.5), _Farm.straw,
-        baseShade: 0.7);
+      tjg.TorusGeometry(r + tube, tube, 8, _cupSegments),
+      _place(0, 0, 0, tilt: math.pi / 2, sz: 0.7),
+      _Farm.straw,
+      baseShade: 0.7,
+    );
     for (var i = 0; i < 30; i++) {
-      final angle = i / 30 * math.pi * 2 + _rand.range(-0.1, 0.1);
-      final radial = r * _rand.range(1.08, 1.28);
-      final length = _rand.range(0.35, 0.6) * r;
+      final angle = i / 30 * math.pi * 2 + _rand.range(-0.07, 0.07);
+      final radial = r + tube * _rand.range(0.9, 1.25);
+      final length = _rand.range(0.16, 0.26) * r;
       straw.add(
-        tjs.BoxGeometry(length, 0.03, 0.06),
+        tjs.BoxGeometry(length, tube * 0.45, tube * 0.75),
         _place(
           math.cos(angle) * radial,
-          0.04 + _rand.range(0, 0.06),
+          tube * _rand.range(0.63, 0.8),
           math.sin(angle) * radial,
-          yaw: -angle + _rand.range(1.2, 1.9) * (i.isEven ? 1 : -1),
+          yaw: math.pi / 2 - angle + _rand.range(-0.12, 0.12),
           tilt: _rand.range(-0.12, 0.12),
-          roll: _rand.range(-0.12, 0.12),
+          roll: _rand.range(-0.06, 0.06),
         ),
         i % 3 == 0
             ? _Farm.strawDark
@@ -1983,19 +2076,28 @@ class _CourseKit with _LawnPaint {
         i.isEven ? _Farm.trim : _Farm.barnRed,
       );
     }
+    for (final y in [poleHeight - 0.13, poleHeight - 1.29]) {
+      poleMerged.add(tjg.TorusGeometry(0.088, 0.028, 5, 14),
+          _place(0, y, 0, tilt: math.pi / 2), _Farm.strawLight);
+    }
     poleMerged.add(tjs.SphereGeometry(0.13, 12, 8),
         _place(0, poleHeight + 0.06, 0), _hexOf(PuttPalette.yolk));
     pole.add(poleMerged.mesh('flag-pole', flat: false, roughness: 0.5)!);
 
     final flagTexture =
         _paintedTexture(160, 112, _Farm.barnRed, (canvas, size) {
+      final stitch = ui.Paint()..color = const ui.Color(0xFFFFD664);
+      for (final y in [6.0, size.height - 11]) {
+        canvas.drawRect(ui.Rect.fromLTWH(0, y, size.width, 5), stitch);
+      }
+      canvas.drawRect(ui.Rect.fromLTWH(0, 0, 9, size.height), stitch);
       _paintHoleNumber(canvas,
-          ui.Rect.fromLTWH(4, 0, size.width - 20, size.height), label ?? '',
+          ui.Rect.fromLTWH(7, 0, size.width - 11, size.height), label ?? '',
           color: const ui.Color(0xFFFFF4E4), fontSize: 78);
     });
-    const flagWidth = 1.5;
-    const flagHeight = 1.05;
-    final cloth = _gridPlane(flagWidth, flagHeight, 12, 4)
+    const flagWidth = 1.85;
+    const flagHeight = 1.26;
+    final cloth = _gridPlane(flagWidth, flagHeight, 18, 6)
       ..translate(flagWidth / 2 + 0.06, poleHeight - flagHeight / 2 - 0.08, 0);
     final flag = tjs.Mesh(
       cloth,
@@ -2034,8 +2136,13 @@ class _CourseKit with _LawnPaint {
         final wave = math.sin(x * 3.2 - time * (5.2 + excited * 9) + y * 0.6) *
             (0.16 + excited * 0.3) *
             reach;
+        final hem = (poleHeight - y) / flagHeight;
+        final fold = math.sin(x * 7.5 - time * 3.4 + hem) * 0.042;
         clothPosition.setXYZ(
-            i, x - reach * reach * 0.05, y - reach * 0.06, wave);
+            i,
+            x - reach * reach * 0.05,
+            y - reach * (0.1 + 0.038 * math.sin(x * 4 - time * 4)),
+            wave + fold * reach);
       }
       clothPosition.needsUpdate = true;
       cloth.computeVertexNormals();
@@ -2145,14 +2252,23 @@ class _CourseKit with _LawnPaint {
       ..name = 'tee'
       ..position.setValues(at.x, 0, at.y);
     final mat = tjs.Mesh(
-      tjg.CylinderGeometry(1.25, 1.3, 0.06, 40),
-      _matte(0x2E6B3C, roughness: 0.9),
+      _turned(const [
+        (0.0, -0.03),
+        (1.26, -0.03),
+        (1.3, -0.012),
+        (1.28, 0.021),
+        (1.23, 0.03),
+        (0.0, 0.03)
+      ], sides: 48),
+      _matte(0x155740, roughness: 0.9),
     )
       ..name = 'tee-mat'
       ..position.y = 0.03
       ..receiveShadow = true;
     group.add(mat);
-    final dashes = _Merged();
+    final dashes = _Merged()
+      ..add(tjg.TorusGeometry(1.22, 0.038, 5, 48),
+          _place(0, 0.06, 0, tilt: math.pi / 2), _Farm.strawLight);
     for (var i = 0; i < 14; i++) {
       final angle = i / 14 * math.pi * 2;
       dashes.add(
@@ -2207,12 +2323,12 @@ class _CourseKit with _LawnPaint {
     // The post, the board nailed to its front: the board's own wood shows
     // as a frame round the paint.
     final wood = _Merged()
-      ..add(tjs.BoxGeometry(0.22, boardY + 0.2, 0.2),
+      ..add(_bevelBox(0.22, boardY + 0.2, 0.2, bevel: 0.026),
           _place(0, (boardY + 0.2) / 2, -0.2), 0x8A5E3A,
           baseShade: 0.6)
-      ..add(tjs.BoxGeometry(_signWidth + 0.16, _signHeight + 0.16, 0.1),
+      ..add(_bevelBox(_signWidth + 0.16, _signHeight + 0.16, 0.1),
           _place(0, boardY, 0, tilt: -_signLean), 0x9A6438);
-    group.add(wood.mesh('tee-sign-wood')!);
+    group.add(wood.mesh('tee-sign-wood', flat: false)!);
 
     final (board, ink) = _signPaint;
     final paint = _paintedTexture(160, 112, board, (canvas, size) {
@@ -2538,22 +2654,7 @@ class _CourseKit with _LawnPaint {
     final merged = _Merged();
     final radius = 0.85 * scale;
     final length = 1.5 * scale;
-    merged.add(tjg.CylinderGeometry(radius, radius, length, 20, 3),
-        _place(0, radius, 0, roll: math.pi / 2), _Farm.hay,
-        baseShade: 0.75);
-    for (final side in [-1.0, 1.0]) {
-      merged.add(
-          tjg.CircleGeometry(radius: radius * 0.92, segments: 20),
-          // Proud of the roll's flat end by more than a hair, or the two
-          // flicker through each other from across the green.
-          _place(side * (length / 2 + 0.025), radius, 0,
-              yaw: side * math.pi / 2),
-          _Farm.hayDark);
-    }
-    for (final band in [-0.28, 0.28]) {
-      merged.add(tjg.TorusGeometry(radius + 0.01, 0.035, 5, 24),
-          _place(band * length, radius, 0, yaw: math.pi / 2), _Farm.strawDark);
-    }
+    _rolledHay(merged, _place(0, radius, 0), radius, length);
     group.add(merged.mesh('hay-roll', flat: false)!);
     return group;
   }

@@ -30,6 +30,7 @@ const Rect _barn1Bounds = Rect(Vec2.zero, Vec2(44, 26));
 HoleDef _siloSide() {
   return HoleDef(
     id: 'barn_1',
+    feather: const Vec2(16.1, 10.6),
     par: 2,
     tee: _barn1Tee,
     nest: Nest(_barn1Nest, 0.95),
@@ -97,6 +98,7 @@ const Ramp _barn2Ramp =
 HoleDef _hayBalePinball() {
   return HoleDef(
     id: 'barn_2',
+    feather: const Vec2(9.1, 24.6),
     par: 3,
     tee: _barn2Tee,
     nest: Nest(_barn2Nest, 0.95),
@@ -171,6 +173,7 @@ const Kicker _barn3Kicker =
 HoleDef _twinSilos() {
   return HoleDef(
     id: 'barn_3',
+    feather: const Vec2(16.3, 18.9),
     par: 2,
     tee: _barn3Tee,
     nest: Nest(_barn3Nest, 0.95),
@@ -222,6 +225,7 @@ const Rect _barn4Bounds = Rect(Vec2.zero, Vec2(52, 28));
 HoleDef _pitchfork() {
   return HoleDef(
     id: 'barn_4',
+    feather: const Vec2(14.8, 7.4),
     par: 2,
     tee: _barn4Tee,
     nest: Nest(_barn4Nest, 0.95),
@@ -273,6 +277,7 @@ const Rect _barn5Bounds = Rect(Vec2.zero, Vec2(50, 28));
 HoleDef _slingshot() {
   return HoleDef(
     id: 'barn_5',
+    feather: const Vec2(16.4, 12.7),
     par: 3,
     tee: _barn5Tee,
     nest: Nest(_barn5Nest, 0.95),
@@ -341,6 +346,7 @@ const Ramp _barn6Ramp =
 HoleDef _threshingFloor() {
   return HoleDef(
     id: 'barn_6',
+    feather: const Vec2(17.0, 20.4),
     par: 4,
     tee: _barn6Tee,
     nest: Nest(_barn6Nest, 0.95),

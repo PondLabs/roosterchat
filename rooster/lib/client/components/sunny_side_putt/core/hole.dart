@@ -623,6 +623,11 @@ class HoleDef {
   final List<BoostStrip> boosts;
   final List<PortalPair> portals;
   final List<GravityWell> wells;
+
+  /// A personal collectible. Every player gets their own chance to take it.
+  final Vec2? feather;
+  static const double featherRadius = 0.95;
+
   final List<QuestionBox> boxes;
   final List<Decoration> decorations;
 
@@ -657,6 +662,7 @@ class HoleDef {
     this.boosts = const [],
     this.portals = const [],
     this.wells = const [],
+    this.feather,
     this.boxes = const [],
     this.decorations = const [],
     this.hills = const [],

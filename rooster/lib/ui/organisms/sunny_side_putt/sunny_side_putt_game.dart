@@ -48,6 +48,7 @@ import 'package:rooster/client/components/sunny_side_putt/core/vec.dart'
 
 import 'aim_controller.dart';
 import 'putt_art.dart';
+import 'putt_guide.dart';
 import 'putt_audio.dart';
 import 'putt_camera_director.dart';
 import 'putt_cast_feed.dart';
@@ -117,8 +118,10 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     match.react(reaction);
   }
 
-  /// True while I aim or my egg rolls (the HUD folds its scorecard).
+  /// True while I aim or my egg rolls (the score strip stands down).
   final ValueNotifier<bool> _busy = ValueNotifier(false);
+
+  final ValueNotifier<double?> _power = ValueNotifier(null);
 
   /// True while the keys hold the aim (the hint line says how they putt).
   final ValueNotifier<bool> _keyAiming = ValueNotifier(false);
@@ -197,6 +200,7 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     _tags.dispose();
     _coach.dispose();
     _busy.dispose();
+    _power.dispose();
     _keyAiming.dispose();
     _watching.dispose();
     _greenShown.dispose();
@@ -213,7 +217,8 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     // and the keys' highlight and aim go too.
     game.targeting.cancel();
     game.targeting.clearKeySlot();
-    if (game.keyAiming) game.cancelAim();
+    game.cancelAim();
+    _syncAiming();
     // A menu closed from one of its own buttons (Tab, Enter) hands the
     // keys back to the game.
     if (menuOpen) _reclaimKeys();
@@ -325,7 +330,7 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
       case LogicalKeyboardKey.arrowUp:
       case LogicalKeyboardKey.arrowDown:
         targeting.clearKeySlot();
-        game.keyPower(key == LogicalKeyboardKey.arrowUp ? 1 : -1);
+        game.keyPower(key == LogicalKeyboardKey.arrowUp ? 1 : -1, fine: shift);
       case LogicalKeyboardKey.space:
       case LogicalKeyboardKey.enter:
       case LogicalKeyboardKey.numpadEnter:
@@ -361,6 +366,12 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     _busy.value =
         game.aim.isActive || (mine != null && !mine.asleep && !mine.holed);
     _keyAiming.value = game.keyAiming;
+    final aim = game.aim.state;
+    _power.value = aim == null
+        ? null
+        : aim.dragLength < AimController.deadZone
+            ? 0.0
+            : aim.power;
     final watched = game.director.watching;
     _watching.value =
         watched == null ? null : displayNameOf(game.match, watched);
@@ -419,12 +430,15 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     // A second finger: pinch zoom takes over, the aim lets go.
     if (_downPointers.length >= 2) {
       game.cancelAim();
+      _press = null;
+      _syncAiming();
       _pinchSpan = _pointerSpan();
       _pinchDistance = game.world3d.rig.distance;
       return;
     }
-    final world = _toWorld(event.localPosition);
-    if (world != null) game.beginAim(world);
+    if (!match.myShotReady) return;
+    _press = event.localPosition;
+    game.beginAim(match.myBall!.position);
   }
 
   void _pointerMove(PointerEvent event, Size size) {
@@ -465,8 +479,10 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
       _syncAiming();
       return;
     }
-    final world = _toWorld(event.localPosition);
-    if (world != null) game.moveAim(world);
+    if (_press != null && game.aim.isActive && !game.keyAiming) {
+      game.moveAim(_pull(event.localPosition, size));
+      _syncAiming();
+    }
   }
 
   void _pointerUp(PointerEvent event, Size size) {
@@ -486,11 +502,32 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     }
     if (_downPointers.length < 2) _pinchSpan = null;
     if (orbiting || _pinchSpan != null) return;
-    final world = _toWorld(event.localPosition);
-    if (world != null) game.endAim(world);
+    if (_press != null && game.aim.isActive && !game.keyAiming) {
+      game.endAim(_pull(event.localPosition, size));
+      _syncAiming();
+    }
+    _press = null;
+  }
+
+  // A pull is relative to the press, even on the edge of the egg. Read
+  // direction in the camera's ground basis, correcting for foreshortening.
+  // Power uses screen travel so zoom, hills and the horizon can't change it.
+  Offset? _press;
+
+  core.Vec2 _pull(Offset point, Size size) {
+    final delta = _press! - point;
+    final rig = game.world3d.rig;
+    final forward = core.Vec2(math.sin(rig.yaw), math.cos(rig.yaw));
+    final pitch = math.sin(rig.pitchDeg * math.pi / 180);
+    final direction =
+        forward.perpendicular * delta.dx - forward * (delta.dy / pitch);
+    final full = AimController.fullPullPixels(size.shortestSide);
+    return game.aim.origin! -
+        direction.scaledTo(delta.distance * game.aim.maxDragLength / full);
   }
 
   void _pointerCancel(PointerEvent event, Size size) {
+    _press = null;
     _downPointers.remove(event.pointer);
     _pointerAt.remove(event.pointer);
     if (_castPointer == event.pointer) _castPointer = null;
@@ -500,6 +537,7 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
     }
     if (_downPointers.length < 2) _pinchSpan = null;
     game.cancelAim();
+    _syncAiming();
   }
 
   /// A mouse over the green while a power-up is armed: the reticle
@@ -674,6 +712,7 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
           targeting: game.targeting,
           busy: _busy,
           keyAiming: _keyAiming,
+          power: _power,
           watching: _watching,
           shown: _greenShown,
           onSfx: (sfx) => widget.audio?.play(sfx),
@@ -687,15 +726,19 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
         // its queue carries on after).
         if (match.phase == PuttPhase.holePlay)
           Positioned(
-            top: 112,
-            left: 64,
-            right: 64,
+            top: 56,
+            left: 52,
+            right: 52,
             child: SafeArea(
               bottom: false,
               child: Center(
-                child: Visibility(
-                  visible: !menuOpen,
-                  maintainState: true,
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: _power,
+                  builder: (context, power, child) => Visibility(
+                    visible: !menuOpen && power == null,
+                    maintainState: true,
+                    child: child!,
+                  ),
                   child: PuttCastFeed(match: match),
                 ),
               ),
@@ -704,12 +747,19 @@ class _SunnySidePuttViewState extends State<SunnySidePuttView> {
         // The quick reactions, under the top-right buttons, while a hole
         // plays or its results are up.
         if (!menuOpen &&
+            !match.playsAlone &&
             (match.phase == PuttPhase.holePlay ||
                 match.phase == PuttPhase.holeScoreboard))
           Positioned(
-            top: 62,
+            top: 56,
             right: 10,
-            child: SafeArea(child: PuttReactionPicker(onReact: _react)),
+            child: SafeArea(
+                child: ValueListenableBuilder<double?>(
+              valueListenable: _power,
+              builder: (context, power, _) => power == null
+                  ? PuttReactionPicker(onReact: _react)
+                  : const SizedBox.shrink(),
+            )),
           ),
         if (showVote)
           Center(
@@ -969,59 +1019,28 @@ class SunnySidePuttGame extends FlameGame {
       aim.cancel();
       _dragAnchor = null;
     }
-    if (match.phase != PuttPhase.holePlay) {
-      aim.cancel();
-      _dragAnchor = null;
+    if (aim.isActive &&
+        (!match.myShotReady || match.myBall?.position != aim.origin)) {
+      cancelAim();
     }
     _directCamera(dt);
     _spendNotices();
     _spendFxSpots();
     _updateCastScenes(dt);
-    _trackReadiness(dt);
   }
 
   // ---- the aim coach ------------------------------------------------------------------
 
-  /// How long my egg has sat ready for a putt (resting, my hole in play,
-  /// no aim or power-up pick under way).
-  double _readyFor = 0;
-
-  /// Set once I have putted in this match: the coach then only comes back
-  /// after a long idle.
-  bool _coachRetired = false;
-
-  /// Seconds of idle (egg ready, no aim) before the coach shows again
-  /// once I have putted.
-  static const double coachIdleSeconds = 14;
-
-  void _trackReadiness(double dt) {
-    final mine = match.myBall;
-    final ready = match.phase == PuttPhase.holePlay &&
-        !match.isSpectator &&
-        mine != null &&
-        mine.asleep &&
-        !mine.holed &&
-        !aim.isActive &&
-        !targeting.isActive;
-    _readyFor = ready ? _readyFor + dt : 0;
-    if (!_coachRetired) {
-      final me = match.localPlayerId;
-      if (match.engine.strokesInHole(me) > 0 ||
-          match.engine.holeStrokes(me).any((strokes) => strokes != null)) {
-        _coachRetired = true;
-      }
-    }
-  }
-
-  /// The coach's place this frame, or null when it should not show: my
-  /// egg ready after the hole's opening sweep, and either no putt of mine
-  /// yet this match or a long idle.
+  /// A brief demonstration at the start. A player studying a later
+  /// putt should have a clear view, however long they take.
   PuttCoachCue? coachForFrame() {
-    if (_readyFor <= 0) return null;
-    // Once the camera has come out of the opening sweep and settled.
-    if (director.settledFor < 0) return null;
-    if (_coachRetired && _readyFor < coachIdleSeconds) return null;
-    if (!_coachRetired && _readyFor < 0.5) return null;
+    if (!puttShowCoach(match) ||
+        director.reduceMotion ||
+        director.settledFor < 0 ||
+        aim.isActive ||
+        targeting.isActive) {
+      return null;
+    }
     final hole = match.hole;
     final mine = match.myBall;
     if (hole == null || mine == null) return null;
@@ -1050,6 +1069,7 @@ class SunnySidePuttGame extends FlameGame {
     final current = match.hole;
     final engineWorld = match.engine.world;
     final eggs = <PuttWorldEgg>[];
+    final holed = <String>{};
     final hens = <PuttWorldHen>[];
     PuttWorldAim? aimView;
     var fxViews = const <PuttWorldFx>[];
@@ -1060,7 +1080,10 @@ class SunnySidePuttGame extends FlameGame {
         final tick = engineWorld.tick;
         final tickSeconds = match.config.physics.dt;
         for (final ball in engineWorld.balls) {
-          if (ball.holed) continue; // in the nest; the suction told the story
+          if (ball.holed) {
+            holed.add(ball.playerId);
+            continue;
+          }
           // The power-ups on this egg, as everyone sees them: the shell's
           // bubble, the ghost's fade, the magnet's pull on the nest.
           final player = match.engine.player(ball.playerId);
@@ -1113,14 +1136,19 @@ class SunnySidePuttGame extends FlameGame {
         // The row turns with the sway, so it always shows where the shot
         // goes; the band lies along the pull itself.
         final sway = aim.swayNow(aimLayer.holdSeconds);
+        final power = aimState.dragLength >= AimController.deadZone
+            ? aimState.power
+            : 0.0;
         aimView = PuttWorldAim(
+          guide: engineWorld == null
+              ? null
+              : PuttGuide.trace(engineWorld, match.localPlayerId,
+                  aimState.angle + sway, power, match.localPlayer?.nextShot),
           origin: aim.origin!,
           angle: aimState.angle + sway,
           pullAngle: aimState.angle,
           // A pull inside the dead zone moves nothing: no row.
-          power: aimState.dragLength >= AimController.deadZone
-              ? aimState.power
-              : 0,
+          power: power,
           dragLength: math.min(aimState.dragLength, aim.maxDragLength),
           eggRadius: eggRadius,
           tint: tintFor(match.localPlayerId),
@@ -1135,13 +1163,17 @@ class SunnySidePuttGame extends FlameGame {
     return PuttWorldFrame(
       time: clock,
       eggs: eggs,
+      holed: holed,
       hens: hens,
       aim: aimView,
       fxs: fxViews,
       followPoint: _cameraFollowPoint(),
       collectedBoxes: collected,
+      showFeather: match.phase == PuttPhase.holePlay &&
+          !match.hasFeather &&
+          match.myBall?.holed == false,
       crows: current == null ? const [] : _crowsForFrame(),
-      closeUp: director.celebrating,
+      closeUp: director.dropping || director.celebrating,
       // The host looks round at the camera while it sweeps in.
       opening: director.opening,
     );
@@ -1279,29 +1311,38 @@ class SunnySidePuttGame extends FlameGame {
       world3d.projectToWorld(nest, height: 0.6),
       behind: !world3d.inFrontOfCamera(nest, height: 0.6),
       view: view,
-      free: Rect.fromLTRB(16, 104, view.width - 16, view.height - 160),
+      free: Rect.fromLTRB(12, 56, view.width - 12, view.height - 62),
       hud: hudOverGreen(),
       number: '${inCourse > 0 ? inCourse : match.holeNumber}',
     );
   }
 
-  /// Where the HUD stands over the green, in screen pixels: the strip at
-  /// the top with the hole's dots under it, the course's chip at the top
-  /// left, the corner buttons at the top right (the reactions under them),
-  /// and at the bottom the scorecard (folded, as it is while one aims), the
-  /// hint line and the carton.
+  /// Only reserve space for visible controls. In particular the flag can
+  /// occupy the middle at the top, and the whole bottom on an empty roll.
   List<Rect> hudOverGreen() {
     final view = world3d.rig.viewport;
-    if (view.width <= 0 || view.height <= 0) return const [];
     final w = view.width;
     final h = view.height;
+    if (w <= 0 || h <= 0) return const [];
+    final mine = match.myBall;
+    final rolling = mine != null && !mine.asleep && !mine.holed;
+    final pulling = aim.isActive;
+    final count = match.myInventory.length;
     return [
-      Rect.fromLTRB(w / 2 - 166, 0, w / 2 + 166, 98),
-      const Rect.fromLTRB(0, 0, 164, 66),
-      Rect.fromLTRB(w - 118, 0, w, 110),
-      Rect.fromLTRB(0, h - 58, 260, h),
-      Rect.fromLTRB(w / 2 - 180, h - 52, w / 2 + 180, h),
-      Rect.fromLTRB(w - 200, h - 74, w, h),
+      if (!pulling && !rolling)
+        Rect.fromLTRB(
+            0, 0, math.min(w - 100, puttCompactHud(view) ? 242 : 316), 52)
+      else if (match.secondsRemaining <= 15)
+        pulling
+            ? Rect.fromLTRB(w - 96, 0, w, 52)
+            : const Rect.fromLTRB(0, 0, 96, 52),
+      if (!pulling) ...[
+        Rect.fromLTRB(w - 96, 0, w, 52),
+        if (!match.playsAlone) Rect.fromLTRB(w - 54, 52, w, 100),
+        if (count > 0) Rect.fromLTRB(w - count * 52 - 8, h - 56, w, h),
+      ],
+      if (pulling)
+        Rect.fromLTRB(w / 2 - 116, h - (keyAiming ? 58 : 42), w / 2 + 116, h),
       if (_miniMapShown) puttMiniMapRect,
     ];
   }
@@ -1344,6 +1385,7 @@ class SunnySidePuttGame extends FlameGame {
         ],
         aimAngle: state.angle + aim.swayNow(aimLayer.holdSeconds),
         aimPower: state.power,
+        showFeather: !match.hasFeather,
       );
     }
     _miniMapShown = frame != null;
@@ -1494,8 +1536,14 @@ class SunnySidePuttGame extends FlameGame {
             final tint = tintFor(spot.who!);
             fx.suction(nest, tint);
             fx.ring(nest, tint, size: 3.4);
-            fx.confetti(nest, mine: spot.who == match.localPlayerId);
+            // My hatch already throws a crown of paper around the chick.
+            if (spot.who != match.localPlayerId) fx.confetti(nest);
           }
+        case PuttFxSpotKind.feather:
+          final at = spot.at!;
+          fx.sparkles(at);
+          fx.ring(at, PuttPalette.yolk, size: 3.2);
+          fx.ring(at, PuttPalette.shell, size: 2);
         case PuttFxSpotKind.pick:
           final at = spot.who == null ? null : match.currentPositions[spot.who];
           if (at != null) {
@@ -1999,9 +2047,9 @@ class SunnySidePuttGame extends FlameGame {
 
   /// Up (+1) or Down (-1): the keyboard's aim one power step harder or
   /// softer. Starts the aim on the first key.
-  bool keyPower(int direction) {
+  bool keyPower(int direction, {bool fine = false}) {
     if (!_ensureKeyAim()) return false;
-    aim.stepPower(direction);
+    aim.stepPower(direction, fine: fine);
     return true;
   }
 
@@ -2251,9 +2299,8 @@ class PuttFxLayer {
     }
   }
 
-  /// The nest's party: paper confetti thrown up in the brand's colours
-  /// (twice as much when it is the viewer's own egg).
-  void confetti(core.Vec2 at, {bool mine = false}) {
+  /// A little spray of paper for another player's putt.
+  void confetti(core.Vec2 at) {
     const colors = [
       PuttPalette.comb,
       PuttPalette.yolk,
@@ -2263,16 +2310,14 @@ class PuttFxLayer {
     ];
     // Another player's sink: a smaller, shorter burst, so a run of sinks
     // does not bury the nest.
-    final count = mine ? 64 : 16;
+    const count = 16;
     for (var i = 0; i < count; i++) {
       final angle = _random.nextDouble() * 2 * math.pi;
       final speed = 1.2 + _random.nextDouble() * 3.4;
       _particles.add(_FxParticle(
         at: at,
         velocity: core.Vec2(math.cos(angle), math.sin(angle)) * speed,
-        life: mine
-            ? 1.6 + _random.nextDouble() * 0.8
-            : 1.0 + _random.nextDouble() * 0.4,
+        life: 1.0 + _random.nextDouble() * 0.4,
         kind: _FxKind.confetti,
         size: 0.22 + _random.nextDouble() * 0.12,
         color: colors[i % colors.length],

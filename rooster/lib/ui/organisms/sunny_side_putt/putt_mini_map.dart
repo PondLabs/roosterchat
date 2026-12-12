@@ -1,4 +1,4 @@
-// The hole from above, small, in the corner under the course's chip: while
+// The hole from above, small, in the top corner: while
 // the viewer aims with the nest out of sight (the close camera on a long
 // hole), it shows the whole hole - its walls and water, the nest, the
 // eggs - and where the arrow points, turned with the camera so that up on
@@ -34,6 +34,7 @@ class PuttMiniMapFrame {
   /// The aim: its angle (the game's, radians) and power (0 to 1).
   final double aimAngle;
   final double aimPower;
+  final bool showFeather;
 
   const PuttMiniMapFrame({
     required this.hole,
@@ -43,11 +44,12 @@ class PuttMiniMapFrame {
     required this.others,
     required this.aimAngle,
     required this.aimPower,
+    this.showFeather = false,
   });
 }
 
-/// Where the map sits on the screen: under the course's chip, top left.
-const Rect puttMiniMapRect = Rect.fromLTWH(12, 72, 176, 132);
+/// The score strip gives this corner to the map while aiming.
+const Rect puttMiniMapRect = Rect.fromLTWH(10, 10, 116, 87);
 
 /// The map layer: nothing while there is no frame.
 class PuttMiniMap extends StatelessWidget {
@@ -230,6 +232,12 @@ class PuttMiniMapPainter extends CustomPainter {
             ..strokeWidth = 1.4
             ..color = PuttPalette.cream);
 
+    if (map.showFeather && map.hole.feather != null) {
+      paintPuttFeather(
+          canvas,
+          Rect.fromCenter(
+              center: at(map.hole.feather!), width: 15, height: 15));
+    }
     for (final (position, colour) in map.others) {
       canvas
         ..drawCircle(at(position), 3.6, Paint()..color = PuttPalette.ink)

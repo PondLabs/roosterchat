@@ -47,6 +47,7 @@ import 'package:rooster/ui/organisms/call_activity/activity_picker_panel.dart';
 import 'package:rooster/ui/organisms/call_activity/activity_stage.dart';
 import 'package:rooster/ui/organisms/call_view/call_control_buttons.dart';
 import 'package:rooster/ui/organisms/call_view/call_view.dart';
+import 'package:rooster/ui/organisms/sunny_side_putt/aim_controller.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_match.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_session.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/sunny_side_putt_game.dart';
@@ -507,25 +508,23 @@ Future<({Offset from, Offset to, Rect area})> _dragShotFromEgg(
     {int pointer = 24}) async {
   final area =
       tester.getRect(find.byWidgetPredicate((widget) => widget is GameWidget));
-  final camera = game.view3d;
-  final egg = game.match.myBall!.position;
-  Offset screenOf(core.Vec2 world) {
-    final local = camera.project(world);
-    return Offset(area.left + local.dx, area.top + local.dy);
-  }
-
-  // A pull of L gives power (L / maxDragLength)^powerExponent.
-  final length = game.aim.maxDragLength *
-      math.pow(power.clamp(0.0, 1.0), 1.0 / game.aim.powerExponent);
-  // The drag points back along the shot: the pull is [dir], the pointer
-  // moves opposite it.
-  final move = core.Vec2(-math.cos(angle) * length, -math.sin(angle) * length);
-  final from = screenOf(egg);
-  final to = screenOf(egg + move);
+  final rig = game.world3d.rig;
+  final from = area.topLeft + game.view3d.project(game.match.myBall!.position);
+  // Project the desired direction onto the screen axes. Pull length is
+  // measured in logical pixels and remains the same across zoom levels.
+  final forward = core.Vec2(math.sin(rig.yaw), math.cos(rig.yaw));
+  final heading = core.Vec2(math.cos(angle), math.sin(angle));
+  final drag = Offset(-heading.dot(forward.perpendicular),
+      heading.dot(forward) * math.sin(rig.pitchDeg * math.pi / 180));
+  final length = AimController.fullPullPixels(area.size.shortestSide) *
+      game.aim.dragFor(power) /
+      game.aim.maxDragLength;
+  final to = from + drag * (length / drag.distance);
   final gesture = await tester.startGesture(from,
       kind: PointerDeviceKind.touch, pointer: pointer);
   await gesture.moveBy(to - from);
   await tester.pump();
+  expect(game.aim.state?.power, closeTo(power, 0.01));
   await gesture.up();
   await tester.pump();
   return (from: from, to: to, area: area);

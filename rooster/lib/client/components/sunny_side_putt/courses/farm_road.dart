@@ -82,6 +82,7 @@ const Ramp _road1Climb =
 HoleDef _frontStretch() {
   return HoleDef(
     id: 'road_1',
+    feather: const Vec2(16.0, 12.9),
     par: 2,
     tee: _road1Tee,
     nest: Nest(_road1Nest, 0.95),
@@ -138,6 +139,7 @@ const Vec2 _road2Turn = Vec2(40, 14);
 HoleDef _theHairpin() {
   return HoleDef(
     id: 'road_2',
+    feather: const Vec2(16.7, 20.5),
     par: 3,
     tee: _road2Tee,
     nest: Nest(_road2Nest, 0.95),
@@ -190,6 +192,7 @@ const Rect _road3Bounds = Rect(Vec2.zero, Vec2(54, 26));
 HoleDef _chickenCrossing() {
   return HoleDef(
     id: 'road_3',
+    feather: const Vec2(15.5, 5.6),
     par: 2,
     tee: _road3Tee,
     nest: Nest(_road3Nest, 0.95),
@@ -263,6 +266,7 @@ const Kicker _road4Kicker =
 HoleDef _cattleGrid() {
   return HoleDef(
     id: 'road_4',
+    feather: const Vec2(16.3, 16.9),
     par: 3,
     tee: _road4Tee,
     nest: Nest(_road4Nest, 0.95),
@@ -341,6 +345,7 @@ HoleDef _roundabout() {
   final southY = _road5Hub.y + math.sqrt(_road5Ring * _road5Ring - 16);
   return HoleDef(
     id: 'road_5',
+    feather: const Vec2(16.0, 13.6),
     par: 3,
     tee: _road5Tee,
     nest: Nest(_road5Nest, 0.95),
@@ -430,6 +435,7 @@ const Ramp _road6Climb =
 HoleDef _homeStretch() {
   return HoleDef(
     id: 'road_6',
+    feather: const Vec2(16.8, 25.4),
     par: 4,
     tee: _road6Tee,
     nest: Nest(_road6Nest, 0.95),

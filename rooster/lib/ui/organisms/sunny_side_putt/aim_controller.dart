@@ -3,13 +3,9 @@
 // golf style: pull south, the egg flies north.
 //
 // This file holds the pure math, so the feel is unit-testable without a
-// game, a screen or a pointer: the slingshot angle, the power curve whose
-// exponent is tuned so flicks feel crisp (a half-way drag already gives two
-// thirds of full power, and only a near-zero pull cancels the shot), and
-// the aim's sway - the shot fires at the angle the aim shows at release.
-// As in Putt Party, the sway grows with the power from the moment the pull
-// starts: a one-chevron tap holds still, a full pull swings widest, so the
-// hard putt is the hard one to line up. Hawk Eye stills it.
+// game, a screen or a pointer. A linear pull leaves room for touch shots
+// beside the nest. The stroke fires at the angle shown at release, with
+// a slower sway that only sets in above a quarter pull. Hawk Eye stills it.
 //
 // The controller never touches Flutter or Flame: the game feeds it world
 // coordinates from pointer events and reads [state] to draw; the game adds
@@ -54,6 +50,10 @@ class AimState {
 /// egg). [cancel] aborts cleanly. Mouse and touch arrive as the same world
 /// coordinates, so one machine drives both.
 class AimController {
+  /// Finger travel in logical pixels for a full shot, independent of zoom.
+  static double fullPullPixels(double shortestSide) =>
+      (shortestSide * 0.24).clamp(84.0, 188.0);
+
   /// Drag distance (world units) that is full power.
   final double maxDragLength;
 
@@ -66,12 +66,12 @@ class AimController {
   static const double deadZone = 0.8;
 
   /// Frequency (Hz) of the aim's sway while it wobbles.
-  static const double wobbleHz = 1.6;
+  static const double wobbleHz = 0.85;
 
-  /// At or below this power (the first of the row's eight levels) the aim
+  /// At or below this power (the first two of eight levels) the aim
   /// holds still: a tap is a steady one. Above it the sway grows in,
   /// reaching [wobbleAmplitude] at full power.
-  static const double steadyPower = 1 / 8;
+  static const double steadyPower = 0.25;
 
   /// How the sway's reach climbs with the power past [steadyPower]: above
   /// 1, the top levels swing much wider than the middle ones.
@@ -85,8 +85,8 @@ class AimController {
 
   AimController({
     this.maxDragLength = 8.0,
-    this.powerExponent = 0.6,
-    this.wobbleAmplitude = 0.12,
+    this.powerExponent = 1,
+    this.wobbleAmplitude = 0.07,
   });
 
   /// Set while Hawk Eye (or any no-wobble modifier) covers the shot: the
@@ -200,11 +200,12 @@ class AimController {
 
   /// Moves the held aim's power by [steps] of [keyPowerStep], snapped to
   /// the step so presses never drift between grid points.
-  void stepPower(int steps) {
+  void stepPower(int steps, {bool fine = false}) {
     final state = this.state;
     if (state == null) return;
-    final at = (state.power / keyPowerStep).round();
-    _set(state.angle, (at + steps) * keyPowerStep);
+    final step = fine ? 0.01 : keyPowerStep;
+    final at = (state.power / step).round();
+    _set(state.angle, (at + steps) * step);
   }
 
   void _set(double angle, double power) {

@@ -148,7 +148,7 @@ class PuttConfig {
     PhysicsConfig? physics,
     PowerUpRegistry? powerUps,
     this.holeTimeLimitSeconds = 120,
-    this.wobbleMaxRadians = 0.12,
+    this.wobbleMaxRadians = 0.07,
     this.maxPlayers = 8,
     this.startHoleIndex = 0,
     this.scoreboardSeconds = 0,
@@ -244,6 +244,13 @@ class HoleStarted extends PuttEvent {
 
   const HoleStarted(
       {required this.holeId, required this.par, required this.globalIndex});
+}
+
+class FeatherPicked extends PuttEvent {
+  final String playerId;
+  final Vec2 at;
+
+  const FeatherPicked(this.playerId, this.at);
 }
 
 class ShotApplied extends PuttEvent {
@@ -684,6 +691,8 @@ class PuttEngine {
   final Set<String> _participants = {};
   final Map<String, int> _strokesThisHole = {};
   final Set<String> _holedThisHole = {};
+  final Set<String> _feathers = {};
+
   final Set<int> _cuesFired = {};
   final List<PuttEvent> _events = [];
   final List<JournalEntry> _journal = [];
@@ -739,6 +748,9 @@ class PuttEngine {
 
   /// Strokes a player took in the running hole (0 before any).
   int strokesInHole(String playerId) => _strokesThisHole[playerId] ?? 0;
+
+  /// Whether this egg has collected the current hole's golden feather.
+  bool hasFeather(String playerId) => _feathers.contains(playerId);
 
   /// Recorded strokes per global hole; null where not played.
   List<int?> holeStrokes(String playerId) =>
@@ -855,6 +867,20 @@ class PuttEngine {
     _fireTimerCues();
 
     world.stepTick();
+    // Test each fixed tick, never a segment between rendered frames. A
+    // teleported egg can't collect everything along the way. The feather
+    // floats above the lawn, so a jump through its column counts too.
+    final at = world.hole.feather;
+    if (at != null) {
+      for (final id in _participants) {
+        final egg = world.ball(id);
+        if (egg == null || !egg.putted || egg.holed || hasFeather(id)) continue;
+        if (egg.position.distanceTo(at) <= HoleDef.featherRadius) {
+          _feathers.add(id);
+          _events.add(FeatherPicked(id, at));
+        }
+      }
+    }
     _absorbWorldEvents();
 
     if (_everyoneDone) {
@@ -1268,6 +1294,7 @@ class PuttEngine {
       ..addAll(activeIds);
     _strokesThisHole.clear();
     _holedThisHole.clear();
+    _feathers.clear();
     for (final player in _players.values) {
       player.leftMidHole = false;
       // A shell never outlasts its hole.
@@ -1402,6 +1429,7 @@ class PuttEngine {
             id: _strokesThisHole[id],
         },
         'holedThisHole': _holedThisHole.toList()..sort(),
+        if (_feathers.isNotEmpty) 'feathers': _feathers.toList()..sort(),
         'cuesFired': _cuesFired.toList()..sort(),
         'world': _world?.toJson(),
       };
@@ -1479,6 +1507,9 @@ class PuttEngine {
     for (final entry in strokes.entries) {
       _strokesThisHole[entry.key as String] = (entry.value as num).toInt();
     }
+    _feathers
+      ..clear()
+      ..addAll(((json['feathers'] as List?) ?? const []).cast<String>());
     _holedThisHole
       ..clear()
       ..addAll(((json['holedThisHole'] as List?) ?? const []).cast<String>());

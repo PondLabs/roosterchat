@@ -120,12 +120,12 @@ class _CrowView3D {
           baseShade: 0.82)
       ..add(tjs.SphereGeometry(1, 16, 12),
           _place(0, 0.17, 0.46, sx: 0.25, sy: 0.24, sz: 0.25), black)
-      // The beak: a stout cone pointing ahead.
-      ..add(tjg.ConeGeometry(0.1, 0.34, 10),
-          _place(0, 0.13, 0.78, tilt: math.pi / 2), beak)
-      // The tail: a flat fan behind.
-      ..add(tjg.ConeGeometry(0.24, 0.5, 8),
-          _place(0, 0.04, -0.62, tilt: math.pi / 2, sz: 0.3), sheen);
+      ..add(
+          _feather(0.55, 0.22, depth: 0.08),
+          _aimed(
+              0, 0.02, -0.39, tjs.Vector3(0, 0.25, -1), tjs.Vector3(0, 1, 0)),
+          sheen);
+    _bill(shape, _place(0, 0.14, 0.61, yaw: -math.pi / 2), 0.35, 0.21, beak);
     for (final side in [-1.0, 1.0]) {
       shape
         ..add(tjs.SphereGeometry(0.085, 10, 8), _place(side * 0.14, 0.24, 0.62),
@@ -133,8 +133,8 @@ class _CrowView3D {
         ..add(tjs.SphereGeometry(0.048, 8, 6), _place(side * 0.16, 0.25, 0.68),
             ink)
         // Little yolk feet tucked under.
-        ..add(tjs.BoxGeometry(0.07, 0.05, 0.16), _place(side * 0.1, -0.3, 0.04),
-            beak);
+        ..add(tjs.SphereGeometry(0.046, 8, 6),
+            _place(side * 0.1, -0.3, 0.04, sy: 0.65, sz: 1.9), beak);
     }
     final bodyMesh = shape.mesh('crow-shape', flat: false, roughness: 0.55)!;
     _inkOutline(bodyMesh, 0.035);
@@ -150,6 +150,13 @@ class _CrowView3D {
             tjs.SphereGeometry(1, 10, 6),
             _place(side * 0.72, -0.01, -0.12, sx: 0.2, sy: 0.05, sz: 0.17),
             black);
+      for (var i = 0; i < 4; i++) {
+        feathers.add(
+            _feather(0.5 - i * 0.045, 0.155, depth: 0.056, bend: 0.05),
+            _aimed(side * (0.62 - i * 0.07), 0, 0.035 - i * 0.093,
+                tjs.Vector3(side, 0.1, -0.15 - i * 0.27), tjs.Vector3(0, 1, 0)),
+            i.isEven ? 0x494565 : black);
+      }
       final wing = feathers.mesh('crow-feathers', flat: false)!;
       _inkOutline(wing, 0.03);
       pivot.add(wing);

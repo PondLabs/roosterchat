@@ -157,8 +157,9 @@ extension _KickerKit on _CourseKit {
       final slope = math.atan2(y1 - y0, run);
       final across = kicker.width + 0.08;
       planks.add(
-        tjs.BoxGeometry(
-            math.sqrt(run * run + (y1 - y0) * (y1 - y0)), thickness, across),
+        _bevelBox(
+            math.sqrt(run * run + (y1 - y0) * (y1 - y0)), thickness, across,
+            bevel: 0.021),
         _place((x0 + x1) / 2, (y0 + y1) / 2 - thickness / 2, 0, roll: slope),
         i.isEven ? _Farm.woodTop : _mix(_Farm.woodTop, _Farm.wood, 0.5),
         baseShade: 0.85,
@@ -168,7 +169,7 @@ extension _KickerKit on _CourseKit {
       // Two nails at either end of each plank.
       for (final side in [-1.0, 1.0]) {
         planks.add(
-          tjs.BoxGeometry(0.05, 0.012, 0.05),
+          tjg.CylinderGeometry(0.029, 0.031, 0.013, 7),
           _place((x0 + x1) / 2, (y0 + y1) / 2 + 0.004,
               side * (kicker.width / 2 - 0.12),
               roll: slope),
@@ -176,7 +177,7 @@ extension _KickerKit on _CourseKit {
         );
       }
     }
-    group.add(planks.mesh('kicker-planks', flat: true, roughness: 0.78)!);
+    group.add(planks.mesh('kicker-planks', flat: false, roughness: 0.78)!);
   }
 
   /// The Barn's: a wedge of baled hay, two twine bands up the deck, loose
@@ -297,9 +298,8 @@ extension _KickerKit on _CourseKit {
       for (var l = 0; l < 6; l++) {
         final angle = l / 6 * math.pi * 2;
         corn.add(
-          tjs.BoxGeometry(0.06, 0.42, 0.012),
-          _place(cx + math.cos(angle) * 0.08, 1.38, cz + math.sin(angle) * 0.08,
-              yaw: -angle, roll: -0.6),
+          _cornBlade(0.45, 0.09),
+          _place(cx, 1.26, cz, yaw: -angle, roll: 0.97),
           0xE0C878,
         );
       }

@@ -117,18 +117,21 @@ void main() {
     expect(director.settledFor, greaterThan(0));
     expectInFreeView(egg);
     final at = pixelOf(egg);
-    expect(at.dx, closeTo(640, 2), reason: 'the egg is the middle: $at');
-    expect(at.dy, closeTo(400, 2), reason: 'the egg is the middle: $at');
+    expect(at.dx, closeTo(640, 2), reason: 'the egg stays on the line: $at');
+    expect(at.dy, inInclusiveRange(480, 570),
+        reason: 'the egg stays on the line: $at');
     final before = rig.distanceTarget;
     rig.punch();
     expect(rig.distanceTarget, before);
   });
 
-  test('the egg is the middle of the frame, at a size to aim at', () {
+  test('the egg sits in the lower part of the frame, at a size to aim at', () {
     run(PuttCameraDirector.openingSeconds + 3, resting(hole.tee));
+    expect(director.settledFor, greaterThan(0),
+        reason: 'the coach can start after the sweep');
     final egg = pixelOf(hole.tee);
     expect(egg.dx, closeTo(640, 2), reason: '$egg');
-    expect(egg.dy, closeTo(400, 2), reason: '$egg');
+    expect(egg.dy, inInclusiveRange(480, 570), reason: '$egg');
     // Big enough to read as an egg, not a dot: the framing never zooms out
     // past this to keep the nest in view.
     final eggPixels =
@@ -155,16 +158,14 @@ void main() {
     expectInFreeView(short.nest.position);
     final egg = pixelOf(short.tee);
     expect(egg.dx, closeTo(640, 2), reason: '$egg');
-    expect(egg.dy, closeTo(400, 2), reason: '$egg');
+    expect(egg.dy, inInclusiveRange(480, 570), reason: '$egg');
   });
 
-  test('a long hole lets the nest leave the view, the egg staying put', () {
-    // The nest 38 units off the tee: keeping it in the frame would shrink
-    // the egg to a dot, so it goes and the HUD's marker points at it.
+  test('on a long hole the camera looks down the lane', () {
+    // The nest is 38 units off the tee.
     run(PuttCameraDirector.openingSeconds + 3, resting(hole.tee));
     final nest = pixelOf(hole.nest.position);
-    expect(nest.dy, lessThan(96),
-        reason: 'the nest is past the top of the free view: $nest');
+    expectInFreeView(hole.nest.position);
     expect(nest.dx, closeTo(640, 2), reason: 'straight ahead: $nest');
     final egg = pixelOf(hole.tee);
     expect(egg.dx, closeTo(640, 2), reason: '$egg');
@@ -188,7 +189,7 @@ void main() {
     final egg = pixelOf(turned.tee);
     final nest = pixelOf(turned.nest.position);
     expect(egg.dx, closeTo(640, 2), reason: '$egg');
-    expect(egg.dy, closeTo(400, 2), reason: '$egg');
+    expect(egg.dy, inInclusiveRange(480, 570), reason: '$egg');
     expect(nest.dx, closeTo(640, 2), reason: 'straight ahead: $nest');
     expect(nest.dy, lessThan(egg.dy), reason: 'up the screen: $nest');
     expectInFreeView(turned.nest.position);
@@ -197,9 +198,8 @@ void main() {
     expect(eggPixels, greaterThan(30), reason: 'an egg to aim at');
   });
 
-  test(
-      'the hole keeps one framing: the egg holds its place in the frame '
-      'from the tee to the nest', () {
+  test('the camera eases its lead approaching the cup without changing zoom',
+      () {
     run(PuttCameraDirector.openingSeconds + 2, resting(hole.tee));
     final atTee = pixelOf(hole.tee);
     final yaw = rig.yaw;
@@ -207,6 +207,7 @@ void main() {
     final distance = rig.distance;
     // Four putts, each a roll and a rest, walking up to the nest.
     var from = hole.tee;
+    var lastY = atTee.dy;
     for (final to in const [
       Vec2(14, 12),
       Vec2(24, 12),
@@ -226,10 +227,11 @@ void main() {
       }
       from = to;
       run(2.5, resting(to));
-      // The egg is where the hole's framing put it, to the pixel.
+      // The lead shrinks smoothly as the egg nears the cup.
       final at = pixelOf(to);
       expect(at.dx, closeTo(atTee.dx, 1.5), reason: 'shot to $to');
-      expect(at.dy, closeTo(atTee.dy, 1.5), reason: 'shot to $to');
+      expect(at.dy, inInclusiveRange(400, lastY + 1.5), reason: 'shot to $to');
+      lastY = at.dy;
       // And the camera never turned nor zoomed to get there.
       expect(rig.yaw, closeTo(yaw, 1e-6), reason: 'shot to $to');
       expect(rig.pitchDeg, closeTo(pitch, 1e-6), reason: 'shot to $to');
@@ -314,6 +316,20 @@ void main() {
     expect(rig.distanceTarget, closeTo(zoom, 1e-6));
   });
 
+  test('a quick look at the whole hole preserves manual zoom and orbit', () {
+    run(PuttCameraDirector.openingSeconds + 3, resting(hole.tee));
+    rig.glideTo(yaw: 0.6, distance: rig.overviewDistance * 0.63);
+    director.noteUserCamera();
+    final distance = rig.distanceTarget;
+    director.toggleOverview();
+    run(1.5, resting(hole.tee));
+    director.toggleOverview();
+    expect(rig.distanceTarget, closeTo(distance, 1e-6));
+    run(3, resting(hole.tee));
+    expect(rig.distance, closeTo(distance, 0.1));
+    expect(rig.yaw, closeTo(0.6, 0.01));
+  });
+
   test('the whole-hole view centres the green and zooms out', () {
     run(PuttCameraDirector.openingSeconds + 3, resting(hole.tee));
     director.toggleOverview();
@@ -378,6 +394,7 @@ void main() {
       ),
     );
     expect(director.overview, isFalse);
+    expect(rig.distanceTarget, closeTo(director.playDistance, 0.01));
     expect(director.followPoint, rolling + director.playOffset);
   });
 
@@ -422,11 +439,13 @@ void main() {
       myEggHoled: true,
       otherEggs: const [PuttCameraEgg('them', Vec2(10, 20))],
     );
-    // Not while the egg drops into the cup: the close-up went off the tick
-    // the nest took it, with the egg still up on the lip.
-    run(puttDropSeconds - 0.1, holed);
+    final playDistance = rig.distance;
+    run(puttDropSeconds * 0.5, holed);
+    expect(director.dropping, isTrue);
     expect(director.celebrating, isFalse);
-    expect(rig.pitchDeg, closeTo(PuttCameraRig.pitchDefault, 0.5));
+    expect(rig.pitchDeg, greaterThan(40));
+    expect(rig.distance, lessThan(playDistance));
+    expectInFreeView(hole.nest.position);
     run(1.3, holed);
     // Down low on the nest, the chick in its hat whole in the lower middle
     // of the frame: from its feet on the lip (0.5 up) to its hat mid-hop
@@ -444,17 +463,48 @@ void main() {
     expectInFreeView(hole.nest.position);
   });
 
+  test('last putt keeps the cup in view during the drop', () {
+    run(PuttCameraDirector.openingSeconds + 2, resting(hole.nest.position));
+    run(
+        puttDropSeconds * 0.7,
+        PuttCameraCue(
+            hole: hole,
+            phase: PuttPhase.holeScoreboard,
+            myEgg: hole.nest.position,
+            myEggHoled: true));
+    expect(director.followPoint, hole.nest.position);
+    expect(rig.pitchDeg, greaterThan(40));
+    expectInFreeView(hole.nest.position);
+  });
+
+  test('reduced motion skips the extra tilt over the cup', () {
+    director.reduceMotion = true;
+    run(2, resting(hole.nest.position));
+    final pitch = rig.pitchDeg;
+    final zoom = rig.distanceTarget;
+    run(
+        puttDropSeconds * 0.7,
+        PuttCameraCue(
+            hole: hole,
+            phase: PuttPhase.holeScoreboard,
+            myEgg: hole.nest.position,
+            myEggHoled: true));
+    expect(rig.pitchDeg, closeTo(pitch, 0.01));
+    expect(rig.distanceTarget, zoom);
+  });
+
   test('fitting the same hole again leaves the zoom where it is', () {
     // A resize, or the surface stepping its resolution down on slow frames,
     // fits the hole again mid-play: the camera used to go out to the whole
     // hole and stay there.
     run(PuttCameraDirector.openingSeconds + 2, resting(const Vec2(20, 12)));
+    final target = rig.target;
     final played = rig.distanceTarget;
     expect(played, lessThan(rig.overviewDistance));
     rig.fitToHole(hole.bounds);
     run(1, resting(const Vec2(20, 12)));
     expect(rig.distanceTarget, played);
-    expect(rig.target.distanceTo(const Vec2(20, 12)), lessThan(1));
+    expect(rig.target.distanceTo(target), lessThan(1));
   });
 
   test('the close-up plays even after the player took the camera', () {

@@ -159,7 +159,16 @@ class _TableShape {
 
   /// The top as triangles (x, z pairs in a flat list), for cells passing
   /// [mask]: the fill of marching squares over the cell centres.
-  List<double> _fill(bool Function(int col, int row) mask) {
+  List<double> _fill(bool Function(int col, int row) mask, {Nest? cup}) {
+    // Match the wall's top ring exactly, including its angular spacing.
+    final rim = <Vec2>[
+      if (cup != null)
+        for (var i = 0; i < _cupSegments; ++i)
+          cup.position +
+              Vec2(math.cos(2 * math.pi * i / _cupSegments),
+                      math.sin(2 * math.pi * i / _cupSegments)) *
+                  cup.radius,
+    ];
     final out = <double>[];
     for (var row = -1; row < rows; row++) {
       for (var col = -1; col < cols; col++) {
@@ -177,7 +186,7 @@ class _TableShape {
         final zm = z0 + cell / 2;
         final v0 = (x0, z0), v1 = (x1, z0), v2 = (x1, z1), v3 = (x0, z1);
         final e0 = (xm, z0), e1 = (x1, zm), e2 = (xm, z1), e3 = (x0, zm);
-        final polygon = switch (index) {
+        var polygon = switch (index) {
           15 => [v0, v1, v2, v3],
           1 => [v0, e0, e3],
           2 => [e0, v1, e1],
@@ -195,16 +204,33 @@ class _TableShape {
           10 => [e0, v1, e1, e2, v3, e3],
           _ => const <(double, double)>[],
         };
-        // A fan, wound to face up (+y) once x/z map to the world.
-        for (var i = 1; i + 1 < polygon.length; i++) {
-          final a = polygon[0];
-          final b = polygon[i + 1];
-          final c = polygon[i];
-          out.addAll([a.$1, a.$2, b.$1, b.$2, c.$1, c.$2]);
+        if (cup != null &&
+            (xm - cup.position.x).abs() <= cup.radius + cell / 2 &&
+            (zm - cup.position.y).abs() <= cup.radius + cell / 2) {
+          // Subtract the convex opening. Each cut releases the piece
+          // outside that edge. Only the part inside every edge is discarded.
+          for (var i = 0; i < rim.length && polygon.isNotEmpty; ++i) {
+            final (inside, outside) =
+                _splitByLine(polygon, rim[i], rim[(i + 1) % rim.length]);
+            _addFace(out, outside);
+            polygon = inside;
+          }
+        } else {
+          _addFace(out, polygon);
         }
       }
     }
     return out;
+  }
+
+  // A fan, wound to face up (+y) once x/z map to the world.
+  static void _addFace(List<double> out, List<(double, double)> polygon) {
+    for (var i = 1; i + 1 < polygon.length; i++) {
+      final a = polygon[0];
+      final b = polygon[i + 1];
+      final c = polygon[i];
+      out.addAll([a.$1, a.$2, b.$1, b.$2, c.$1, c.$2]);
+    }
   }
 
   /// The outline of the table (marching squares' contour over the kept
@@ -255,7 +281,8 @@ class _TableShape {
   (List<double>, List<double>, List<double>) topArrays(
       {required bool turf, HoleDef? relief}) {
     var flat = _fill(
-        (col, row) => _keptCell(col, row) && (_insideCell(col, row) == turf));
+        (col, row) => _keptCell(col, row) && (_insideCell(col, row) == turf),
+        cup: turf ? relief?.nest : null);
     final positions = <double>[];
     final normals = <double>[];
     final uvs = <double>[];
@@ -484,7 +511,13 @@ List<double> _cutAlongSteps(List<double> flat, List<(Vec2, Vec2)> edges) {
         ],
       ];
       final (a, b) = edges[e];
-      pieces = [for (final piece in pieces) ..._splitByLine(piece, a, b)];
+      final cut = <List<(double, double)>>[];
+      for (final piece in pieces) {
+        final (left, right) = _splitByLine(piece, a, b);
+        if (left.isNotEmpty) cut.add(left);
+        if (right.isNotEmpty) cut.add(right);
+      }
+      pieces = cut;
     }
     if (pieces == null) {
       for (var k = i; k < i + 6; k++) {
@@ -508,9 +541,9 @@ List<double> _cutAlongSteps(List<double> flat, List<(Vec2, Vec2)> edges) {
   return out;
 }
 
-/// A convex [polygon] cut by the line through [a] and [b]: the part on each
-/// side (one piece when the line misses it), the cyclic order kept.
-List<List<(double, double)>> _splitByLine(
+/// Parts of a convex [polygon] left and right of the directed line [a] to
+/// [b], preserving winding. A missed side gets an empty list.
+(List<(double, double)>, List<(double, double)>) _splitByLine(
     List<(double, double)> polygon, Vec2 a, Vec2 b) {
   final ux = b.x - a.x;
   final uz = b.y - a.y;
@@ -524,7 +557,8 @@ List<List<(double, double)>> _splitByLine(
     if (side > eps) positive = true;
     if (side < -eps) negative = true;
   }
-  if (!positive || !negative) return [polygon];
+  if (!negative) return (polygon, const []);
+  if (!positive) return (const [], polygon);
   final one = <(double, double)>[];
   final other = <(double, double)>[];
   for (var i = 0; i < polygon.length; i++) {
@@ -542,10 +576,7 @@ List<List<(double, double)>> _splitByLine(
       other.add(cut);
     }
   }
-  return [
-    if (one.length >= 3) one,
-    if (other.length >= 3) other,
-  ];
+  return (one, other);
 }
 
 /// A top's arrays as the geometry the renderer takes.

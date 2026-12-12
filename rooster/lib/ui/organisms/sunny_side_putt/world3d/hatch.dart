@@ -15,39 +15,56 @@ class _Hatchling {
     _rise = tjs.Group()..name = 'hatchling-rise';
     group.add(_rise);
 
-    const yellow = 0xFFC61A;
-    const light = 0xFFE066;
-    const wing = 0xF2A90F;
-    const beak = 0xF28C28;
-    const blush = 0xFF9E9E;
+    const yellow = 0xFFCD36;
+    const light = 0xFFE586;
+    const wing = 0xFFB422;
+    const beak = 0xFF9026;
     final ink = _hexOf(PuttPalette.ink);
     final chick = _Merged()
-      ..add(tjs.SphereGeometry(1, 20, 14),
-          _place(0, 0.52, 0, sx: 0.44, sy: 0.42, sz: 0.44), yellow,
-          baseShade: 0.84)
-      ..add(tjs.SphereGeometry(1, 18, 12),
-          _place(0, 1.0, 0.05, sx: 0.33, sy: 0.32, sz: 0.33), yellow)
-      ..add(tjg.ConeGeometry(0.09, 0.22, 8),
-          _place(0, 0.95, 0.43, tilt: math.pi / 2), beak);
-    for (final (x, y, z, s) in const [
-      (0.0, 1.33, 0.04, 0.085),
-      (-0.07, 1.3, -0.04, 0.065),
-      (0.08, 1.29, -0.02, 0.06),
-    ]) {
-      chick.add(tjs.SphereGeometry(s, 10, 8), _place(x, y, z), light);
+      ..add(tjs.SphereGeometry(1, 22, 15),
+          _place(0, 0.52, 0, sx: 0.43, sy: 0.42, sz: 0.415), yellow,
+          baseShade: 0.74)
+      ..add(tjs.SphereGeometry(1, 16, 11),
+          _place(0, 0.53, 0.23, sx: 0.29, sy: 0.278, sz: 0.219), 0xFFF1AD)
+      ..add(tjs.SphereGeometry(1, 24, 16),
+          _place(0, 0.987, 0.062, sx: 0.369, sy: 0.337, sz: 0.353), yellow,
+          baseShade: 0.85);
+    _bill(chick, _place(0, 0.953, 0.37, yaw: -math.pi / 2), 0.18, 0.184, beak);
+    // Swept down on the crown, with the tallest curl in the middle.
+    for (var i = -1; i <= 1; i++) {
+      chick.add(
+          _feather(i == 0 ? 0.213 : 0.157, 0.109, depth: 0.09, bend: -0.15),
+          _aimed(i * 0.046, 1.242, 0.07, tjs.Vector3(i * 0.65 + 0.24, 1, -0.56),
+              tjs.Vector3(0, 0, 1)),
+          i == 0 ? light : yellow);
     }
     for (final side in [-1.0, 1.0]) {
       chick
-        ..add(tjs.SphereGeometry(0.065, 10, 8),
-            _place(side * 0.13, 1.05, 0.29, sz: 0.7), ink)
-        ..add(tjs.SphereGeometry(0.022, 6, 6),
-            _place(side * 0.13 + 0.02, 1.08, 0.335), 0xFFFFFF)
-        ..add(tjs.SphereGeometry(0.06, 10, 8),
-            _place(side * 0.21, 0.93, 0.26, sy: 0.6, sz: 0.4), blush)
-        ..add(tjs.BoxGeometry(0.1, 0.04, 0.2), _place(side * 0.14, 0.04, 0.08),
+        ..add(
+            tjs.SphereGeometry(0.075, 14, 10),
+            _place(side * 0.147, 1.036, 0.377,
+                yaw: side * 0.35, sx: 0.92, sy: 1.12, sz: 0.6),
+            ink)
+        ..add(tjs.SphereGeometry(0.025, 8, 6),
+            _place(side * 0.159 - 0.014, 1.066, 0.418), 0xFFFFFF)
+        ..add(tjs.SphereGeometry(0.011, 7, 5),
+            _place(side * 0.161 + 0.02, 1.017, 0.42), 0xFFDEAB)
+        ..add(
+            tjs.SphereGeometry(0.071, 12, 8),
+            _place(side * 0.226, 0.926, 0.335,
+                yaw: side * 0.69, sy: 0.54, sz: 0.33),
+            0xFF8483);
+      for (var i = -1; i <= 1; i++) {
+        chick.add(
+            tjs.SphereGeometry(0.042, 8, 6),
+            _place(side * 0.148 + i * 0.044, 0.034, 0.076,
+                yaw: i * 0.34, sy: 0.84, sz: i == 0 ? 2.8 : 2.2),
             beak);
+      }
     }
-    _rise.add(chick.mesh('hatchling-chick', flat: false, roughness: 0.78)!);
+    final down = chick.mesh('hatchling-chick', flat: false, roughness: 0.66)!;
+    down.material!.emissive = _lin(0x351C03);
+    _rise.add(down);
     // The hats, one of each, on the head; a hatch shows its player's.
     for (final hat in HatchlingHat.values) {
       final mesh = _hatMesh(hat);
@@ -63,6 +80,18 @@ class _Hatchling {
       final feathers = _Merged()
         ..add(tjs.SphereGeometry(1, 12, 8),
             _place(side * 0.05, -0.14, 0, sx: 0.09, sy: 0.22, sz: 0.2), wing);
+      for (var i = -1; i <= 1; i++) {
+        feathers.add(
+            _feather(i == 0 ? 0.254 : 0.21, 0.135, depth: 0.084),
+            _aimed(
+                side * 0.088,
+                -0.155,
+                0.087 * i,
+                tjs.Vector3(0.093 * side, -1, i * 0.25),
+                tjs.Vector3(side, 0, 0)),
+            i == 0 ? light : yellow,
+            baseShade: 0.87);
+      }
       pivot.add(feathers.mesh('hatchling-feathers', flat: false)!);
       _wings.add(pivot);
       _rise.add(pivot);
@@ -71,7 +100,8 @@ class _Hatchling {
     // The shell: the egg's own profile cut in two, the cut zig-zagged.
     _shellMaterial = tjs.MeshStandardMaterial({
       tjs.MaterialProperty.color: _lin(0xFFF8EE),
-      tjs.MaterialProperty.roughness: 0.55,
+      tjs.MaterialProperty.vertexColors: true,
+      tjs.MaterialProperty.roughness: 0.39,
       tjs.MaterialProperty.metalness: 0.0,
       tjs.MaterialProperty.side: tjs.DoubleSide,
     });
@@ -82,13 +112,7 @@ class _Hatchling {
     _cap = tjs.Mesh(_shellPiece(0.6, 1, zigzagTop: false), _shellMaterial)
       ..name = 'hatchling-cap';
     group.add(_cap);
-    group.traverse((object) {
-      object.castShadow = true;
-      // It rises out of the cup and drops back in: drawn with the cup's
-      // inside, before the opening's depth-only disc that would cut it at
-      // the turf line.
-      if (object is tjs.Mesh) object.renderOrder = _cupOrder;
-    });
+    group.traverse((object) => object.castShadow = true);
   }
 
   static const double _shellRadius = 0.5;
@@ -125,7 +149,7 @@ class _Hatchling {
   static tjs.BufferGeometry _shellPiece(double from, double to,
       {required bool zigzagTop}) {
     const steps = 10;
-    const segments = 24;
+    const segments = 36;
     final points = <tjs.Vector2>[];
     for (var i = 0; i <= steps; i++) {
       final theta = (from + (to - from) * i / steps) * math.pi;
@@ -139,10 +163,22 @@ class _Hatchling {
     final rim = zigzagTop ? steps : 0;
     for (var i = 0; i <= segments; i++) {
       final index = i * points.length + rim;
-      final jag = (i.isEven ? 0.07 : -0.05) * (zigzagTop ? 1 : -1);
+      final jag =
+          (i.isEven ? 0.068 + 0.024 * math.sin(i * math.pi / 3) : -0.04) *
+              (zigzagTop ? 1 : -1);
       position.setY(index, position.getY(index)! + jag);
     }
     position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    // Warm cut edge and shaded underside of the broken shell.
+    final colors = <double>[];
+    for (var i = 0; i < position.count; i++) {
+      final row = i % points.length;
+      final k = row == rim ? 1.22 : 0.68 + 0.32 * row / steps;
+      colors.addAll([k, k, k * (row == rim ? 0.82 : 1)]);
+    }
+    geometry.setAttributeFromString(
+        'color', tjs.Float32BufferAttribute.fromList(colors, 3, false));
     return geometry;
   }
 
@@ -159,7 +195,7 @@ class _Hatchling {
     _scale = big ? 1.6 : 1.0;
     // Where the cap lands: on the straw, in the hatchling's own units.
     _rim = rim / _scale;
-    _shellMaterial.color = _lin(_mix(tint, 0xFFF8EE, 0.3));
+    _shellMaterial.color = _lin(_mix(tint, 0xFFF8EE, 0.59));
     _capSpin = 0;
     final angle = (at.x * 12.9898 + at.y * 78.233) % (math.pi * 2);
     _capHeading = Vec2(math.cos(angle), math.sin(angle));
@@ -198,6 +234,10 @@ class _Hatchling {
           ..add(tjg.CylinderGeometry(0.258, 0.258, 0.06, 22), along(0.05), comb)
           ..add(tjs.SphereGeometry(0.21, 18, 8), along(0.22, sy: 0.3),
               _Farm.strawLight);
+        hatPieces.add(
+            tjg.TorusGeometry(0.493, 0.027, 6, 32),
+            _within(along(0), _place(0, 0, 0, tilt: math.pi / 2)),
+            _Farm.strawDark);
       case HatchlingHat.bow:
         // Two loops and the knot, perched on one side of the head.
         const knot = (0.16, 1.31, 0.09);
@@ -207,6 +247,13 @@ class _Hatchling {
               _place(knot.$1 + side * 0.12, knot.$2 + 0.02, knot.$3,
                   roll: side * 0.35 - 0.2, sx: 0.13, sy: 0.085, sz: 0.06),
               comb);
+        }
+        for (final side in [-1.0, 1.0]) {
+          hatPieces.add(
+              _feather(0.154, 0.072, depth: 0.035),
+              _place(knot.$1, knot.$2, knot.$3 + 0.016,
+                  roll: -math.pi / 2 + side * 0.52),
+              _shade(comb, 0.85));
         }
         hatPieces.add(tjs.SphereGeometry(0.055, 10, 8),
             _place(knot.$1, knot.$2, knot.$3 + 0.02), _shade(comb, 0.8));
@@ -284,7 +331,8 @@ class _Hatchling {
       final k = t / 0.42;
       const c = 1.9;
       final back = 1 + (c + 1) * math.pow(k - 1, 3) + c * math.pow(k - 1, 2);
-      y = -1.4 + (1.4 + _stand) * back;
+      final floor = -_cupDepth / _scale;
+      y = floor + (_stand - floor) * back;
       s = 0.55 + 0.45 * k;
     } else if (t < _hopsEnd) {
       final k = (t - 0.42) / (_hopsEnd - 0.42);
@@ -292,7 +340,7 @@ class _Hatchling {
       s = 1;
     } else {
       final k = (t - _hopsEnd) / (life - _hopsEnd);
-      y = _stand - (_stand + 1.5) * k * k;
+      y = _stand - (_stand + _cupDepth / _scale) * k * k;
       s = 1 - 0.35 * k;
     }
     _rise
@@ -315,7 +363,10 @@ class _Hatchling {
       final k = t / flight;
       _cap.position.setValues(
         _capHeading.x * _rim * k,
-        0.9 + 1.4 * math.sin(k * math.pi) - 0.75 * k,
+        0.9 +
+            1.4 * math.sin(k * math.pi) -
+            0.75 * k -
+            1.45 * math.max(0, 1 - t / 0.1),
         _capHeading.y * _rim * k,
       );
       _capSpin += dt * 11;

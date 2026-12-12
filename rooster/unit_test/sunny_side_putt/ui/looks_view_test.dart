@@ -244,6 +244,8 @@ void main() {
         home: Scaffold(body: PuttHud(match: match, onOpenMenu: () {})),
       ));
       await tester.pump();
+      await tester.tap(find.byKey(const Key('putt-score-toggle')));
+      await tester.pump();
       final card = find.byKey(const Key('putt-scorecard'));
       expect(find.descendant(of: card, matching: _glyphWearing(_crown)),
           findsOneWidget);

@@ -7101,6 +7101,21 @@
       "power": {}
     }
   },
+  "labelPuttFeatherCount": "{count} of {total} golden feathers",
+  "@labelPuttFeatherCount": {
+    "description": "Number of golden feathers collected in a course",
+    "type": "text",
+    "placeholders": {
+      "count": {},
+      "total": {}
+    }
+  },
+  "labelPuttFeatherGoal": "Pick up a golden feather and finish the hole to keep it.",
+  "@labelPuttFeatherGoal": {
+    "description": "Optional challenge on each hole",
+    "type": "text",
+    "placeholders": {}
+  },
   "labelPuttModeCasual": "Casual",
   "@labelPuttModeCasual": {
     "description": "The casual mode: one course, then the group votes the next",
@@ -7116,6 +7131,32 @@
   "labelPuttModeBarnyardChaos": "Barnyard Chaos",
   "@labelPuttModeBarnyardChaos": {
     "description": "The chaos mode: everyone starts with two power-ups and double \"?\" boxes",
+    "type": "text",
+    "placeholders": {}
+  },
+  "labelPuttBest": "Personal best · {best}",
+  "@labelPuttBest": {
+    "description": "Fewest strokes to finish this hole on this device",
+    "type": "text",
+    "placeholders": {
+      "best": {}
+    }
+  },
+  "labelPuttFeatherCarried": "Golden feather! Finish the hole to keep it.",
+  "@labelPuttFeatherCarried": {
+    "description": "After collecting a feather and before finishing",
+    "type": "text",
+    "placeholders": {}
+  },
+  "labelPuttFeatherSaved": "Golden feather collected",
+  "@labelPuttFeatherSaved": {
+    "description": "Feather in the player's collection for this hole",
+    "type": "text",
+    "placeholders": {}
+  },
+  "labelPuttCancelPull": "Release to cancel",
+  "@labelPuttCancelPull": {
+    "description": "The current pull is too short to fire",
     "type": "text",
     "placeholders": {}
   },
@@ -7283,42 +7324,36 @@
   },
   "labelPuttBarHole": "Hole",
   "@labelPuttBarHole": {
-    "description": "Small label in the bar at the top of the game, over the hole's number in its course (e.g. 3/6)",
+    "description": "Label in the top left beside the hole's number in its course (e.g. 3/6)",
     "type": "text",
     "placeholders": {}
   },
   "labelPuttBarPar": "Par",
   "@labelPuttBarPar": {
-    "description": "Small label in the bar at the top of the game, over the hole's par (the strokes it should take)",
+    "description": "Label in the top left beside the hole's par (the strokes it should take)",
     "type": "text",
     "placeholders": {}
   },
   "labelPuttBarStrokes": "Strokes",
   "@labelPuttBarStrokes": {
-    "description": "Small label in the bar at the top of the game, over the strokes the player has taken on this hole",
+    "description": "Label in the top left beside the strokes the player has taken on this hole",
     "type": "text",
     "placeholders": {}
   },
   "labelPuttBarTime": "Time",
   "@labelPuttBarTime": {
-    "description": "Small label in the bar at the top of the game, over the time left on the hole's clock",
+    "description": "Accessible label for the time left on the hole's clock",
     "type": "text",
     "placeholders": {}
   },
   "labelPuttHoleOf": "Hole {hole} of {count}",
   "@labelPuttHoleOf": {
-    "description": "Read out for the row of dots under the top bar, one per hole of the course: which hole is on the green, e.g. Hole 2 of 6",
+    "description": "Read out for the dots on the scorecard, one per hole of the course: which hole is on the green, e.g. Hole 2 of 6",
     "type": "text",
     "placeholders": {
       "hole": {},
       "count": {}
     }
-  },
-  "labelPuttCourseDone": "Course done",
-  "@labelPuttCourseDone": {
-    "description": "Under the course's name while the group votes the next course",
-    "type": "text",
-    "placeholders": {}
   },
   "labelPuttWatchingPlayer": "Watching {name}",
   "@labelPuttWatchingPlayer": {
@@ -7360,7 +7395,7 @@
   },
   "labelPuttScorecard": "Scorecard",
   "@labelPuttScorecard": {
-    "description": "Title of the score panel in the bottom left corner of the game",
+    "description": "Title of the score panel opened from the top left of the game",
     "type": "text",
     "placeholders": {}
   },
@@ -7464,12 +7499,6 @@
     "placeholders": {
       "name": {}
     }
-  },
-  "labelPuttEmptySlot": "Empty slot",
-  "@labelPuttEmptySlot": {
-    "description": "Tooltip of an empty power-up inventory slot",
-    "type": "text",
-    "placeholders": {}
   },
   "labelPuttLeaveGreen": "Leave the green",
   "@labelPuttLeaveGreen": {

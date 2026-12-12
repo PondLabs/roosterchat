@@ -87,6 +87,31 @@ void main() {
         reason: 'the settings menu freezes the hole clock');
   });
 
+  testWidgets('a drag on the green closes scores and aims in one gesture',
+      (tester) async {
+    final match = PuttMatch.solo();
+    late SunnySidePuttGame game;
+    await tester.pumpWidget(MaterialApp(
+        home:
+            SunnySidePuttView(match: match, onGame: (value) => game = value)));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('putt-react')), findsNothing);
+    await tester.tap(find.byKey(const Key('putt-score-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('putt-scorecard')), findsOneWidget);
+    expect(game.aim.isActive, isFalse);
+    final drag = await tester.startGesture(const Offset(485, 310));
+    await drag.moveBy(const Offset(0, 60));
+    await tester.pump();
+    expect(game.aim.isActive, isTrue);
+    expect(find.byKey(const Key('putt-scorecard')), findsNothing);
+    expect(find.byKey(const Key('putt-settings')), findsNothing);
+    await drag.up();
+    await tester.pump();
+    expect(match.myStrokesThisHole, 1);
+    expect(find.byKey(const Key('putt-settings')), findsOneWidget);
+  });
+
   testWidgets('the gear opens the settings menu and Done closes it',
       (tester) async {
     final match = PuttMatch.solo();

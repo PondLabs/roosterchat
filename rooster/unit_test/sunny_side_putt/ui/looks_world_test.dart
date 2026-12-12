@@ -129,7 +129,7 @@ void main() {
           PuttWorldFrame(time: from, eggs: [_egg('me', _nest.position, look)]));
       var time = from + 0.016;
       while (time < from + 0.9) {
-        world.applySnapshot(PuttWorldFrame(time: time));
+        world.applySnapshot(PuttWorldFrame(time: time, holed: const {'me'}));
         time += 0.016;
       }
       return hatchlings.children

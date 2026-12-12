@@ -1,9 +1,5 @@
-// The aim coach: until the viewer's first putt of the match, and again
-// whenever they sit a while with their egg ready, a hand over the egg
-// shows the gesture - press, pull back away from the nest, let go - while
-// the aim the green draws grows with it: the band back to the hand and the
-// row of white chevrons toward the nest, one more per level of the pull
-// (the HUD's hint line says it in words, out of the way of the eggs).
+// The opening hint demonstrates one putt. A hand pulls back from the
+// egg and releases while the band stretches and the chevrons grow.
 // The game hands it the egg's pixel and the way to the nest on screen
 // after every rendered frame ([PuttCoachCue]); null hides it.
 library;

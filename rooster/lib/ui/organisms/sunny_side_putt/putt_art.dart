@@ -14,13 +14,10 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-/// How long an egg the nest has taken is seen dropping into the cup. The
-/// party for it (the camera in on the nest, the chick, the confetti, the
-/// banner, the sounds) starts when it is down, not the tick the physics
-/// takes it: that is 0.09 s after its middle crosses the lip, with the egg
-/// still up on the turf, so the cut read as the game knowing the putt was
-/// in before it had dropped.
-const double puttDropSeconds = 0.42;
+/// Time for the full-sized egg to roll in and fall after the physics
+/// confirms a putt. The hatch, confetti, banner and sounds wait for the
+/// landing. The camera follows the drop throughout.
+const double puttDropSeconds = 0.62;
 
 /// The brand palette (docs/brand/README.md), plus the shades the board
 /// derives from it. No colour outside these on the green.
@@ -506,4 +503,57 @@ void drawDroplet(
   final paint = solidPaint(PuttPalette.water)
     ..color = PuttPalette.water.withValues(alpha: (1 - progress).clamp(0, 1));
   canvas.drawCircle(center, size * (1 - progress * 0.5), paint);
+}
+
+/// The same clipped gold vane on the green, the course card and the map.
+void paintPuttFeather(ui.Canvas canvas, ui.Rect box) {
+  canvas.save();
+  canvas.translate(box.left, box.top);
+  canvas.scale(box.width / 64, box.height / 64);
+  final feather = ui.Path()
+    ..moveTo(13, 48)
+    ..quadraticBezierTo(7, 39, 16, 26)
+    ..lineTo(17, 32)
+    ..lineTo(20, 20)
+    ..quadraticBezierTo(31, 6, 56, 5)
+    ..quadraticBezierTo(57, 21, 49, 31)
+    ..lineTo(39, 33)
+    ..lineTo(46, 35)
+    ..quadraticBezierTo(36, 48, 21, 48)
+    ..lineTo(10, 59)
+    ..lineTo(6, 56)
+    ..close();
+  final edge = ui.Paint()
+    ..style = ui.PaintingStyle.stroke
+    ..strokeJoin = ui.StrokeJoin.round
+    ..strokeWidth = 5
+    ..color = const ui.Color(0xFF783608);
+  canvas.drawPath(feather, edge);
+  canvas.drawPath(
+      feather,
+      ui.Paint()
+        ..shader = ui.Gradient.linear(
+          const ui.Offset(17, 18),
+          const ui.Offset(41, 45),
+          const [
+            ui.Color(0xFFFFF9B0),
+            ui.Color(0xFFFFDD36),
+            ui.Color(0xFFFC8A08)
+          ],
+          const [0, 0.55, 1],
+        ));
+  final stem = ui.Path()
+    ..moveTo(9, 56)
+    ..quadraticBezierTo(26, 29, 49, 14);
+  canvas.drawPath(
+      stem,
+      edge
+        ..color = const ui.Color(0xFFC4680B)
+        ..strokeWidth = 4);
+  canvas.drawPath(
+      stem.shift(const ui.Offset(0, -1.6)),
+      edge
+        ..color = const ui.Color(0xFFFFF6C2)
+        ..strokeWidth = 2.4);
+  canvas.restore();
 }

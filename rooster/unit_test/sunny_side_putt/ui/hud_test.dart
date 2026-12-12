@@ -5,9 +5,12 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rooster/client/components/sunny_side_putt/core/rules.dart';
 import 'package:rooster/client/components/sunny_side_putt/courses/course_kit.dart';
+import 'package:rooster/ui/organisms/sunny_side_putt/putt_art.dart'
+    show puttDropSeconds;
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_hud.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_match.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_powerup_icons.dart';
@@ -149,6 +152,48 @@ void main() {
     });
   });
 
+  testWidgets('the first hint retires without waiting for a stroke',
+      (tester) async {
+    final match = PuttMatch.solo();
+    addTearDown(match.dispose);
+    Widget hud() => MaterialApp(
+        home: Scaffold(body: PuttHud(match: match, onOpenMenu: () {})));
+    await tester.pumpWidget(hud());
+    expect(find.text(labelPuttAimHint()), findsOneWidget);
+    for (var frame = 0; frame < 8 * 60; frame++) {
+      match.update(1 / 60);
+    }
+    await tester.pumpWidget(hud());
+    expect(match.myShotReady, isTrue);
+    expect(find.byKey(const Key('putt-hint')), findsNothing);
+  });
+
+  testWidgets('the urgent clock stays clear of the map during a pull',
+      (tester) async {
+    final match = PuttMatch(
+        config: PuttConfig(
+      mode: GameMode.casual,
+      courses: [stubCourse(id: 'last', holeCount: 1)],
+      holeTimeLimitSeconds: 12,
+      seed: 4,
+    ))
+      ..boot();
+    addTearDown(match.dispose);
+    final power = ValueNotifier<double?>(0.45);
+    addTearDown(power.dispose);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: PuttHud(
+      match: match,
+      power: power,
+      onOpenMenu: () {},
+    ))));
+    expect(find.byType(PuttHoleBar), findsNothing);
+    expect(find.byKey(const Key('putt-timer-pulse')), findsOneWidget);
+    expect(tester.getRect(find.byType(PuttTimerRing)).left, greaterThan(650));
+    expect(find.text('45%'), findsOneWidget);
+  });
+
   group('the scorecard', () {
     testWidgets('one row per player, me marked', (tester) async {
       final course = CourseDef(id: 'duo', holes: [stubHole(id: 'd0')]);
@@ -164,6 +209,9 @@ void main() {
       await tester.pump();
 
       final card = find.byKey(const Key('putt-scorecard'));
+      expect(card, findsNothing);
+      await tester.tap(find.byKey(const Key('putt-score-toggle')));
+      await tester.pump();
       expect(find.descendant(of: card, matching: find.text('Rooster (you)')),
           findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Hen')),
@@ -173,11 +221,21 @@ void main() {
           findsNWidgets(2));
       expect(find.descendant(of: card, matching: find.text('E')),
           findsNWidgets(2));
+      await tester.tapAt(const Offset(500, 340));
+      await tester.pump();
+      expect(card, findsNothing);
+      await tester.tap(find.byKey(const Key('putt-score-toggle')));
+      await tester.pump();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(card, findsNothing);
     });
   });
 
   group('the HUD on a phone held upright', () {
-    testWidgets('every row fits, folded or not', (tester) async {
+    testWidgets('a putt closes the standings and clears the strip',
+        (tester) async {
       tester.view
         ..physicalSize = const Size(354, 640)
         ..devicePixelRatio = 1;
@@ -197,15 +255,24 @@ void main() {
       ));
       await tester.pump();
       expect(tester.takeException(), isNull);
+      expect(find.byType(PuttScorecard), findsNothing);
+      expect(tester.getSize(find.byType(PuttHoleBar)).height,
+          lessThanOrEqualTo(36));
+      await tester.tap(find.byKey(const Key('putt-score-toggle')));
+      await tester.pump();
       expect(find.text('E'), findsNWidgets(2));
 
-      // Folding to my own line runs through every width in between.
       busy.value = true;
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(tester.takeException(), isNull);
-      expect(find.text('E'), findsOneWidget);
+      expect(find.byType(PuttScorecard), findsNothing);
+      expect(find.byType(PuttHoleBar), findsNothing);
+      busy.value = false;
+      await tester.pump();
+      expect(find.byType(PuttHoleBar), findsOneWidget);
+      expect(find.byType(PuttScorecard), findsNothing);
     });
   });
 
@@ -236,8 +303,7 @@ void main() {
   });
 
   group('the power-up inventory', () {
-    testWidgets('three slots, filled left to right, tap spends',
-        (tester) async {
+    testWidgets('only held power-ups take space, tap spends', (tester) async {
       final match = PuttMatch.solo(localPlayerName: 'Tester');
       match.localPlayer!.inventory.add('hawk_eye');
       await tester.pumpWidget(MaterialApp(
@@ -256,9 +322,9 @@ void main() {
                 w.size == 28),
           ),
           findsOneWidget);
-      // And the two empty slots are right where the cap says.
-      expect(find.byKey(const Key('putt-slot-1')), findsOneWidget);
-      expect(find.byKey(const Key('putt-slot-2')), findsOneWidget);
+      expect(find.byKey(const Key('putt-slot-1')), findsNothing);
+      expect(find.byKey(const Key('putt-slot-2')), findsNothing);
+      expect(tester.getSize(find.byKey(const Key('putt-inventory'))).width, 46);
 
       // Tap the filled one: it is spent where the engine can see it.
       await tester.tap(find.byKey(const Key('putt-slot-0')));
@@ -267,14 +333,14 @@ void main() {
       expect(match.myInventory, isEmpty);
     });
 
-    testWidgets('an empty slot does not spend anything', (tester) async {
+    testWidgets('an empty inventory leaves the corner clear', (tester) async {
       final match = PuttMatch.solo();
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: PuttHud(match: match, onOpenMenu: () {})),
       ));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('putt-slot-2')));
-      await tester.pump();
+      expect(find.byKey(const Key('putt-inventory')), findsNothing);
+      expect(find.byKey(const Key('putt-slot-2')), findsNothing);
       expect(match.myInventory, isEmpty);
     });
   });
@@ -435,8 +501,10 @@ void main() {
       await tester.pump();
 
       final bar = find.byType(PuttHoleBar);
-      expect(find.descendant(of: bar, matching: find.text('HOLE')),
+      expect(
+          find.descendant(of: bar, matching: find.byIcon(Icons.flag_rounded)),
           findsOneWidget);
+      expect(tester.getRect(bar).right, lessThan(400));
       expect(
           find.descendant(of: bar, matching: find.text('1/3')), findsOneWidget);
       expect(
@@ -449,6 +517,10 @@ void main() {
           find.descendant(of: bar, matching: find.text('1')), findsOneWidget);
       expect(find.descendant(of: bar, matching: find.text('2:00')),
           findsOneWidget);
+      expect(find.byType(PuttHoleDots), findsNothing);
+      expect(find.text('The Pond'), findsNothing);
+      await tester.tap(find.byKey(const Key('putt-score-toggle')));
+      await tester.pump();
       // One dot per hole of the course.
       for (var hole = 1; hole <= 3; hole++) {
         expect(find.byKey(Key('putt-hole-dot-$hole')), findsOneWidget);
@@ -506,7 +578,7 @@ void main() {
       }
       expect(match.phase, PuttPhase.holeScoreboard);
       // The egg drops into the cup, then its score is called.
-      for (var frame = 0; frame < 30; frame++) {
+      for (var frame = 0; frame <= puttDropSeconds * 60; frame++) {
         match.update(1 / 60);
       }
 

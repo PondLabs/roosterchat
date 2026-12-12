@@ -42,6 +42,7 @@ const Terrace _coop1Floor = Terrace([
 HoleDef _firstLight() {
   return HoleDef(
     id: 'coop_1',
+    feather: const Vec2(16.9, 15.4),
     par: 2,
     tee: _coop1Tee,
     nest: Nest(_coop1Nest, 0.95),
@@ -110,6 +111,7 @@ const Vec2 _coop2Elbow = Vec2(40, 21);
 HoleDef _popHole() {
   return HoleDef(
     id: 'coop_2',
+    feather: const Vec2(16.0, 18.5),
     par: 2,
     tee: _coop2Tee,
     nest: Nest(_coop2Nest, 0.95),
@@ -169,6 +171,7 @@ const Vec2 _coop3Layup = Vec2(27.3, 9.9);
 HoleDef _pinballParlor() {
   return HoleDef(
     id: 'coop_3',
+    feather: const Vec2(17.2, 8.0),
     par: 3,
     tee: _coop3Tee,
     nest: Nest(_coop3Nest, 0.95),
@@ -243,6 +246,7 @@ HoleDef _merryGoRound() {
   final walk = _ringPoints(_coop4Ring, 8.5, 12);
   return HoleDef(
     id: 'coop_4',
+    feather: const Vec2(15.7, 9.9),
     par: 2,
     tee: _coop4Tee,
     nest: Nest(_coop4Nest, 0.95),
@@ -325,6 +329,7 @@ const Kicker _coop5Kicker = Kicker(Vec2(26.5, 13.2), Vec2(26.5, 11.2),
 HoleDef _nestingBoxes() {
   return HoleDef(
     id: 'coop_5',
+    feather: const Vec2(21.7, 14.2),
     par: 3,
     tee: _coop5Tee,
     nest: Nest(_coop5Nest, 0.8),
@@ -419,6 +424,7 @@ const Ramp _coop6EndRamp =
 HoleDef _feedingTime() {
   return HoleDef(
     id: 'coop_6',
+    feather: const Vec2(15.4, 17.9),
     par: 4,
     tee: _coop6Tee,
     nest: Nest(_coop6Nest, 0.95),

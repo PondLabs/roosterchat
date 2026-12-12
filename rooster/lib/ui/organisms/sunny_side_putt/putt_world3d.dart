@@ -73,6 +73,7 @@ import 'package:rooster/debug/log.dart';
 import 'flutter_env_io.dart'
     if (dart.library.js_interop) 'flutter_env_stub.dart' as flutter_env;
 import 'putt_art.dart';
+import 'putt_guide.dart';
 import 'putt_powerup_icons.dart' show paintPuttPowerUpIcon;
 
 part 'world3d/kit.dart';
@@ -192,6 +193,7 @@ class PuttWorldAim {
   /// The shot's angle without the sway: the band lies behind the egg
   /// along it, where the slingshot is drawn. Null draws it behind [angle].
   final double? pullAngle;
+  final PuttGuide? guide;
   final double power;
 
   /// How far the slingshot is drawn back (world units, the full pull at
@@ -209,6 +211,7 @@ class PuttWorldAim {
     required this.dragLength,
     required this.eggRadius,
     this.pullAngle,
+    this.guide,
     this.tint,
   });
 }
@@ -291,6 +294,10 @@ class PuttWorldFrame {
   final double time;
 
   final List<PuttWorldEgg> eggs;
+
+  /// Only a confirmed capture starts a drop. A departing player can
+  /// disappear from the green right by the nest too.
+  final Set<String> holed;
   final List<PuttWorldHen> hens;
   final PuttWorldAim? aim;
   final List<PuttWorldFx> fxs;
@@ -310,6 +317,7 @@ class PuttWorldFrame {
   /// The camera is in close on the nest for my egg's hatch: the hens step
   /// out of the shot.
   final bool closeUp;
+  final bool showFeather;
 
   /// The camera's opening sweep of the hole is on: the host turns to the
   /// camera and looks at it.
@@ -318,12 +326,14 @@ class PuttWorldFrame {
   const PuttWorldFrame({
     required this.time,
     this.eggs = const [],
+    this.holed = const {},
     this.hens = const [],
     this.aim,
     this.fxs = const [],
     this.followPoint,
     this.collectedBoxes = const {},
     this.crows = const [],
+    this.showFeather = false,
     this.closeUp = false,
     this.opening = false,
   });
@@ -348,7 +358,7 @@ class PuttCameraRig {
   static const double pitchMin = 14;
   static const double orbitPitchMin = 26;
   static const double pitchMax = 72;
-  static const double pitchDefault = 42;
+  static const double pitchDefault = 28.5;
 
   /// Vertical fov in degrees.
   static const double fovDeg = 45;
@@ -542,41 +552,17 @@ class PuttCameraRig {
     return _nearestFitting(points, pad, low, high, tall);
   }
 
-  /// The hole's play framing: the egg dead centre of the frame, as Putt
-  /// Party has it, and the distance the hole is played at. The distance is
-  /// the one that holds the egg and the nest together in the HUD-free part
-  /// of the screen (with [shrink] of that box kept clear, so neither sits
-  /// against an edge), but never so far out that the egg shrinks below
-  /// [eggPixels] tall: on a long hole the nest then leaves the free view,
-  /// and the HUD's marker and the mini-map point at it. The director takes
-  /// the framing once when the hole opens and then only pans with the egg,
-  /// so a shot never moves the camera. [tall], beside the points, is how
-  /// high something stands on each (the nest's flag).
+  /// Look down the fairway with the egg in the lower third. Offset is
+  /// proportional to zoom so a tall screen doesn't push the tee offscreen.
+  /// On short holes, leave less space past the flag.
   ({Vec2 target, double distance}) playFraming(Vec2 egg, Vec2 nest,
-      {double yaw = defaultYaw,
-      double margin = 5,
-      double closest = 0.42,
-      double shrink = 0.82,
-      double eggHeight = 1.4,
-      double eggPixels = 40,
-      List<double>? tall}) {
-    final fit = frameAt([egg, nest],
-        yaw: yaw,
-        pitchDeg: pitchDefault,
-        margin: margin,
-        nearest: closest,
-        farthest: 1,
-        tall: tall,
-        shrink: shrink,
-        // The egg takes the whole of the room the box has left, which puts
-        // it in the middle of the free view: the nest then has to fit in
-        // the half of the frame to its right.
-        anchor: egg,
-        bias: 1);
-    return (
-      target: fit.target,
-      distance: math.min(fit.distance, distanceForHeight(eggHeight, eggPixels)),
-    );
+      {required double eggHeight, required double eggPixels}) {
+    final reach = (nest - egg).length;
+    final distance = math
+        .min(_overviewDistance, distanceForHeight(eggHeight, eggPixels) * 1.18)
+        .clamp(_distanceMin, _distanceMax);
+    final lead = math.min(reach * 0.4, distance * 0.22);
+    return (target: egg + egg.towards(nest, lead), distance: distance);
   }
 
   /// The nearest distance in [low]..[high] from which [points] fit with
@@ -926,10 +912,9 @@ class PuttCameraRig {
     );
   }
 
-  /// Lands the rig on the three_js camera: position, then the look at the
-  /// (ground-level) target.
-  void applyTo(tjs.PerspectiveCamera camera) {
-    final at = cameraPositionOf(target);
+  /// Raise the eye and the target together to keep the pitch unchanged.
+  void applyTo(tjs.PerspectiveCamera camera, {double elevation = 0}) {
+    final at = cameraPositionOf(target)..y += elevation;
     if (_shake > 0) {
       // A jitter that never repeats the same way: two detuned sines a
       // side.
@@ -938,7 +923,7 @@ class PuttCameraRig {
       at.z += math.sin(_clock * 53 + 2.1) * _shake;
     }
     camera.position.setFrom(at);
-    camera.lookAt(tjs.Vector3(target.x, 0, target.y));
+    camera.lookAt(tjs.Vector3(target.x, elevation, target.y));
   }
 }
 
@@ -1036,6 +1021,8 @@ class PuttWorld3D {
 
   /// The current hole's relief, shared with everything standing on it.
   final _Ground _ground = _Ground();
+  double _closeUpHeight = 0;
+  tjs.Group? _feather;
 
   /// The chicks that hatch in the nest when an egg drops in.
   final tjs.Group _hatchRoot = tjs.Group()..name = 'hatchlings';
@@ -1111,7 +1098,7 @@ class PuttWorld3D {
   void _setUpCamera() {
     camera.aspect = rig.aspect;
     camera.updateProjectionMatrix();
-    rig.applyTo(camera);
+    rig.applyTo(camera, elevation: _closeUpHeight);
     camera.updateMatrixWorld(true);
   }
 
@@ -1376,6 +1363,10 @@ class PuttWorld3D {
         'decorations',
         () {
           final decorations = makeKind('decorations');
+          if (hole.feather case final at?) {
+            _feather = kit.goldenFeather(at, _ground);
+            decorations.add(_feather!);
+          }
           for (final decoration in hole.decorations) {
             final built = kit.decoration(decoration);
             if (built != null) {
@@ -1514,8 +1505,10 @@ class PuttWorld3D {
       _dropEgg(sinking.view);
     }
     _sinking.clear();
+    _closeUpHeight = 0;
     _disposeChildren(_holeRoot);
     _ground.hole = null;
+    _feather = null;
     _watch = null;
     _greeting = false;
     _hostFigure = null;
@@ -1549,6 +1542,7 @@ class PuttWorld3D {
     if (_greeting) _greetAt.setFrom(camera.position);
     _syncHens(frame, dt);
     _syncCrates(frame);
+    _feather?.visible = frame.showFeather;
     _aim.sync(frame.aim, _ground);
     // Confetti and sparkles grow with the camera's distance, so the party
     // reads from the overview too.
@@ -1570,7 +1564,11 @@ class PuttWorld3D {
     }
     _sky.tick(frame.time);
     rig.update(math.max(dt, 1 / 240), followPoint: frame.followPoint);
-    rig.applyTo(camera);
+    // Keep the same view into a cup in a hollow or up on a terrace.
+    final height =
+        frame.closeUp && _hole != null ? _ground.at(_hole!.nest.position) : 0.0;
+    _closeUpHeight += (height - _closeUpHeight) * (1 - math.exp(-8 * dt));
+    rig.applyTo(camera, elevation: _closeUpHeight);
     camera.updateMatrixWorld(true);
     _faceCamera();
     _syncHost();
@@ -1685,6 +1683,13 @@ class PuttWorld3D {
             if (mine && strength > 0.45) rig.shake(0.08 + strength * 0.12);
           },
         );
+        // Turn the painted face towards the tee camera once. The group
+        // remains free to roll about the actual direction of the shot.
+        final hole = _hole;
+        if (hole != null) {
+          created.body.rotation.y =
+              PuttCameraRig.yawToward(hole.tee, hole.nest.position) + math.pi;
+        }
         _actorsRoot.add(created.group);
         _actorsRoot.add(created.ground);
         _actorsRoot.add(created.trail);
@@ -1693,42 +1698,22 @@ class PuttWorld3D {
       view
         ..restyle(egg.tint, egg.look.pattern)
         ..hat = egg.look.hat;
-      view.sync(egg, dt, frame.time);
+      view.sync(egg, dt, frame.time, aiming: frame.aim != null);
       view.outlineFor(rig.distance);
     }
     _eggViews.removeWhere((playerId, view) {
       if (seen.contains(playerId)) return false;
-      // Gone at the nest: it drops in (a short sink and shrink); gone
-      // anywhere else (a player leaving): it just goes.
       final nest = _hole?.nest;
-      if (nest != null &&
-          view.lastPosition.distanceTo(nest.position) < nest.radius * 1.8) {
-        view.intoCup();
-        _sinking.add(_SinkingEgg(view, nest.position,
-            depth: _nestCupDepth(nest.radius)));
+      if (nest != null && frame.holed.contains(playerId)) {
+        _sinking.add(_SinkingEgg(view, nest.position, frame.time - dt));
       } else {
         _dropEgg(view);
       }
       return true;
     });
     _sinking.removeWhere((sinking) {
-      sinking.age += dt;
-      final t = (sinking.age / _SinkingEgg.life).clamp(0.0, 1.0);
       final view = sinking.view;
-      final from = view.lastPosition;
-      final at = Vec2(
-        from.x + (sinking.nest.x - from.x) * math.min(1, t * 2.2),
-        from.y + (sinking.nest.y - from.y) * math.min(1, t * 2.2),
-      );
-      final scale = sinking.scaleAt(t);
-      view.group
-        ..position.setValues(
-            at.x, _ground.at(sinking.nest) + sinking.heightAt(t), at.y)
-        ..scale.setValues(scale, scale, scale);
-      view.ground.visible = false;
-      // Its silhouette would show through the opening's depth.
-      view._xray.visible = false;
-      if (t >= 1) {
+      if (sinking.advance(frame.time, _ground.at(sinking.nest))) {
         // Down the cup ([puttDropSeconds]): the egg hatches, the host
         // celebrates it, the straw flies and the flag shakes; the viewer's
         // own gets the confetti column and the camera's punch.
@@ -1852,19 +1837,29 @@ class PuttWorld3D {
     if (dir.y.abs() < 1e-9) return null; // parallel to the green
     final t = -camera.position.y / dir.y;
     if (t <= 0) return null; // the ray rises: sky, not ground
-    var hit =
-        Vec2(camera.position.x + dir.x * t, camera.position.z + dir.z * t);
-    // Over hills: walk the ray onto the ground's own height (a few steps
-    // converge for any slope the green allows).
-    if (!_ground.flat) {
-      for (var i = 0; i < 6; i++) {
-        final s = (_ground.at(hit) - camera.position.y) / dir.y;
-        if (s <= 0) break;
-        hit =
-            Vec2(camera.position.x + dir.x * s, camera.position.z + dir.z * s);
+    Vec2 at(double step) => Vec2(
+        camera.position.x + dir.x * step, camera.position.z + dir.z * step);
+    final plane = at(t);
+    final height = _ground.at(plane);
+    if (height == 0) return plane;
+
+    // A shallow ray can bounce between opposite sides of a mound if we
+    // keep projecting to the height of the last hit. Bisect the interval
+    // across the surface instead. A hollow lies beyond the zero plane.
+    var near = height > 0 ? 0.0 : t;
+    var far = height > 0 ? t : t * 2;
+    for (var i = 0; i < 22; i++) {
+      final mid = (near + far) * 0.5;
+      final point = at(mid);
+      final above = camera.position.y + dir.y * mid - _ground.at(point);
+      if (above.abs() < 0.00001) return point;
+      if (above > 0) {
+        near = mid;
+      } else {
+        far = mid;
       }
     }
-    return hit;
+    return at((near + far) * 0.5);
   }
 
   /// The surface pixel a ground point projects to, through the same ray
@@ -1901,6 +1896,7 @@ class PuttWorld3D {
     _disposed = true;
     // The fx sprites' discs, the drops' and the kernel die with the world.
     _owned
+      ..addAll(_aim._maps.values)
       ..add(_fx.texture)
       ..add(_fx.dropTexture)
       ..add(_fx.kernelTexture)

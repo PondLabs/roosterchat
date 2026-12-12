@@ -13,31 +13,47 @@ const double _eggAspect = 1.28;
 /// from the camera's height; at a rail the overlap stays a sliver.
 const double _eggVisualScale = 1.2;
 
-/// An egg the nest just took: it slides to the cup's middle and drops in,
-/// below the opening (where the turf's depth hides it).
+/// The last stretch of a putt. Carry the actual shell and its roll across
+/// the lip, then let it accelerate down to the floor of the cup.
 class _SinkingEgg {
-  _SinkingEgg(this.view, this.nest, {required this.depth});
-
-  static const double life = puttDropSeconds;
-
-  /// When (of [life]) it stops sliding and falls.
-  static const double fallFrom = 0.25;
+  _SinkingEgg(this.view, this.nest, this.started)
+      : startY = view.group.position.y {
+    view.ground.visible = false;
+    view.trail.visible = false;
+    view._xray.visible = false;
+    view.body.scale.setValues(1, 1, 1);
+    view.body.material?.opacity = 1;
+    view._outline.material?.opacity = 1;
+  }
 
   final _EggView3D view;
   final Vec2 nest;
+  final double started;
+  final double startY;
+  double _rolled = 0;
 
-  /// How far it falls: the cup's depth, and at least its own height.
-  final double depth;
-  double age = 0;
+  bool advance(double time, double turf) {
+    final t = ((time - started) / puttDropSeconds).clamp(0.0, 1.0);
+    final toCup = nest - view.lastPosition;
+    final left = (1 - t / 0.72).clamp(0.0, 1.0);
+    final at = nest - toCup * (left * left);
+    final dir = toCup.normalized();
+    if (dir != Vec2.zero) {
+      final roll = (1 - left * left) * toCup.length / view._radius;
+      view.group.quaternion.premultiply(tjs.Quaternion()
+          .setFromAxisAngle(tjs.Vector3(dir.y, 0, -dir.x), roll - _rolled));
+      _rolled = roll;
+    }
 
-  /// Its size, [t] of the way through: a touch smaller, to fit the cup.
-  double scaleAt(double t) => 1 - t * t * 0.15;
-
-  /// Its height over the turf at the nest, [t] of the way through.
-  double heightAt(double t) {
-    final rest = view.restHeight * scaleAt(t);
-    final fall = ((t - fallFrom) / (1 - fallFrom)).clamp(0.0, 1.0);
-    return rest - fall * fall * math.max(depth, rest * 2.4);
+    // Clear the edge before falling, then give the shell a beat at the
+    // bottom before it cracks. The full-sized egg vanishes behind the lip.
+    final fall = ((t - 0.12) / 0.72).clamp(0.0, 1.0);
+    final bottom = turf - _cupDepth + view.support;
+    final y = startY + (bottom - startY) * fall * fall;
+    view.group.position.setValues(at.x, y, at.y);
+    final shade = ((turf + view._radius - y) / _cupDepth).clamp(0.0, 1.0);
+    view.body.material!.color = _lin(_mix(0xFFFFFF, 0x55342B, shade));
+    return t >= 1;
   }
 }
 
@@ -276,10 +292,15 @@ class _EggView3D {
   int _trailTintHex = -1;
   double _sinceSpot = 0;
 
-  /// Where the egg stood last frame, and how high its centre rode at rest
-  /// (the sink starts from both).
+  /// Where the egg stood last frame.
   Vec2 lastPosition = Vec2.zero;
-  double get restHeight => _radius * _eggAspect;
+
+  /// Height of the centre above a surface under this orientation.
+  double get support {
+    final up =
+        tjs.Vector3(0, 1, 0).applyQuaternion(group.quaternion.clone().invert());
+    return _radius * math.sqrt(1 + (_eggAspect * _eggAspect - 1) * up.y * up.y);
+  }
 
   late final tjs.Group group;
   late final tjs.Group ground;
@@ -363,28 +384,13 @@ class _EggView3D {
   /// a white egg stays white in the blue hour).
   final int _glow;
 
-  /// Holed: the shell and its outline draw with the cup's inside (the
-  /// opaque pass, [_cupOrder]), before the opening's depth-only disc, so
-  /// the turf line does not cut the egg as it sinks into the cup. Opaque
-  /// from here on: the view goes when the chick hatches.
-  // ponytail: the first hole-out compiles the opaque shell's program; warm
-  // it up with the others if that frame ever hitches.
-  void intoCup() {
-    for (final mesh in [body, _outline]) {
-      mesh.renderOrder = _cupOrder;
-      mesh.material!
-        ..transparent = false
-        ..needsUpdate = true;
-    }
-  }
-
   /// The stand (ground spot plus the hop's lift, or the flight's altitude
   /// off a kicker), then the roll: world axis from the horizontal
   /// velocity, omega = |v| / r, pre-multiplied so world space holds the
   /// accumulated spin - the egg tips exactly where it goes (and keeps
   /// spinning in the air). Still, it eases onto its side, the way an egg
   /// rests.
-  void sync(PuttWorldEgg egg, double dt, double time) {
+  void sync(PuttWorldEgg egg, double dt, double time, {required bool aiming}) {
     final speed = egg.speed;
     if (egg.mine) everMine = true;
     // The viewer's egg draws after the aim (which skips the depth test, so
@@ -442,14 +448,6 @@ class _EggView3D {
     }
     if (_rolled && _still > 0.05 && dt > 0) _settle(dt);
 
-    // The lowest point of the (roughly ellipsoidal) shell under this
-    // orientation: the world's up read in the egg's own frame.
-    final up =
-        tjs.Vector3(0, 1, 0).applyQuaternion(group.quaternion.clone().invert());
-    final a = _radius;
-    final h = _radius * _eggAspect;
-    final support = math
-        .sqrt(a * a * up.x * up.x + h * h * up.y * up.y + a * a * up.z * up.z);
     final floor = terrain.at(egg.position);
     final air = egg.air;
     final drawn = air != null
@@ -489,13 +487,14 @@ class _EggView3D {
     final resting = speed < 0.05;
     final showMarker = egg.mine && resting;
     _marker.visible = showMarker;
-    _arrow.visible = showMarker;
+    _arrow.visible = showMarker && !aiming;
     if (showMarker) {
       final pulse = 0.5 + 0.5 * math.sin(time * 4);
       final s = 1 + pulse * 0.08;
       _marker.scale.setValues(s, s, 1);
       _marker.material?.opacity = 0.65 + 0.3 * pulse;
-      _arrow.position.y = h * 2 + 0.6 + math.sin(time * 3.2).abs() * 0.35;
+      _arrow.position.y =
+          _radius * _eggAspect * 2 + 0.6 + math.sin(time * 3.2).abs() * 0.35;
     }
   }
 
@@ -750,7 +749,7 @@ class _EggView3D {
 /// The egg's profile turned on a lathe: fuller at the base, narrower at the
 /// crown, standing [_eggAspect] times its radius high either way.
 tjs.BufferGeometry _eggGeometry(double radius) {
-  const steps = 22;
+  const steps = 28;
   final h = radius * _eggAspect;
   final points = <tjs.Vector2>[];
   for (var i = 0; i <= steps; i++) {
@@ -760,7 +759,7 @@ tjs.BufferGeometry _eggGeometry(double radius) {
         math.max(radius * math.sin(theta) * (1 + 0.1 * math.cos(theta)), 0.0);
     points.add(tjs.Vector2(r, y));
   }
-  return tjg.LatheGeometry(points, segments: 28);
+  return tjg.LatheGeometry(points, segments: 36);
 }
 
 /// The shells' paints, one per player colour and pattern, made once (the
@@ -781,30 +780,35 @@ tjs.DataTexture _eggTexture(int tint, EggPattern pattern) {
   const height = 128;
   final bitmap = _Bitmap(width, height);
   final rand = _Rand(tint);
-  final shell = _mix(0xFFF8EE, tint, 0.25);
-  final deep = _shade(tint, 0.78);
+  final shell = _mix(0xFFF8EE, tint, 0.17);
+  final deep = _shade(tint, 0.69);
   final paint = [shell, tint, deep];
   for (var y = 0; y < height; y++) {
     final v = (y + 0.5) / height;
     for (var x = 0; x < width; x++) {
       final u = (x + 0.5) / width;
       var color = paint[_eggPatternAt(pattern, u, v)];
-      // The face: two ink eyes with a glint, and a little yolk beak. In
-      // surface units u runs about 6.3 radii around, v about 3.6 up.
-      final su = u < 0.5 ? u : u - 1; // signed, the face at 0
+      // The face straddles the UV seam. Widen the features towards
+      // the crown to allow for the shrinking circumference there.
+      final across = (u < 0.5 ? u : u - 1) * 6.3;
       for (final side in const [-1.0, 1.0]) {
-        final ex = (su - side * 0.05) * 6.3;
-        final ey = (v - 0.725) * 3.6;
-        if (ex * ex + ey * ey < 0.125 * 0.125) {
-          color = 0x211614;
-          final gx = ex - 0.045;
-          final gy = ey - 0.045;
-          if (gx * gx + gy * gy < 0.045 * 0.045) color = 0xFFFFFF;
+        final dx = across - side * 0.41;
+        final dy = (v - 0.728) * 3.6;
+        final cheek = (dx - side * 0.17) / 0.18;
+        final blush = (dy + 0.15) / 0.074;
+        final spot = 1 - cheek * cheek - blush * blush;
+        if (spot > 0) color = _mix(color, 0xFF8077, 0.8 * math.sqrt(spot));
+        if (dx * dx + dy * dy * 1.65 < 0.195 * 0.195) {
+          color = dy < -0.046 ? 0x62362A : 0x291820;
+          final glint = dx + 0.045;
+          if (glint * glint + (dy - 0.045) * (dy - 0.045) < 0.0038) {
+            color = 0xFFFDF2;
+          }
         }
       }
-      final beak = (v - 0.632) / 0.05; // 0 at the tip, 1 at its top
-      if (beak >= 0 && beak <= 1 && su.abs() * 6.3 < 0.11 * beak) {
-        color = 0xF89B17;
+      final bill = (v - 0.664) / 0.045;
+      if (bill.abs() + across.abs() / 0.175 < 1) {
+        color = bill < 0.16 ? 0xD7630E : 0xFFB01C;
       }
       bitmap.set(x, y, color);
     }
@@ -1132,22 +1136,35 @@ class _DuckView3D implements _Walker {
             _place(side * r * 0.5, r * 0.42, -r * 0.12,
                 sx: r * 0.2, sy: r * 0.24, sz: r * 0.7),
             0x6E5236)
-        ..add(tjs.BoxGeometry(r * 0.05, r * 0.12, r * 0.3),
-            _place(side * r * 0.69, r * 0.44, -r * 0.3), 0x3B5BDB);
+        ..add(
+            _feather(0.65 * r, 0.19 * r, depth: 0.06 * r),
+            _aimed(side * r * 0.69, r * 0.44, -r * 0.08,
+                tjs.Vector3(-side * 0.19, 0.12, -1), tjs.Vector3(side, 0, 0)),
+            0x446AD8)
+        ..add(
+            _feather(0.55 * r, 0.08 * r, depth: 0.045 * r),
+            _aimed(side * r * 0.68, r * 0.34, -r * 0.08,
+                tjs.Vector3(-side * 0.2, 0.1, -1), tjs.Vector3(side, 0, 0)),
+            _Bird.white);
     }
     shape
       ..add(tjg.TorusGeometry(r * 0.27, r * 0.05, 6, 20),
           _place(0, r * 0.72, r * 0.5, tilt: math.pi / 2 - 0.3), 0xFCF8F1)
-      ..add(tjs.SphereGeometry(r * 0.34, 16, 12), _place(0, r * 0.98, r * 0.62),
-          0x2E6B3C)
-      ..add(tjs.BoxGeometry(r * 0.26, r * 0.08, r * 0.36),
-          _place(0, r * 0.9, r * 1.02), yolk);
+      ..add(tjs.SphereGeometry(r * 0.36, 18, 14), _place(0, r * 0.98, r * 0.62),
+          0x237659,
+          baseShade: 0.53);
+    _bill(shape, _place(0, r * 0.91, r * 0.88, yaw: -math.pi / 2), r * 0.43,
+        r * 0.35, yolk,
+        duck: true);
     for (final side in [-1.0, 1.0]) {
-      shape.add(tjs.SphereGeometry(r * 0.055, 8, 6),
-          _place(side * r * 0.24, r * 1.06, r * 0.82), ink);
+      shape
+        ..add(tjs.SphereGeometry(r * 0.07, 10, 8),
+            _place(side * r * 0.25, r * 1.06, r * 0.85), ink)
+        ..add(_softBall(r * 0.026), _place(side * r * 0.28, r * 1.09, r * 0.90),
+            0xFFFFFF);
     }
     final duckShape = shape.mesh('duck-shape', flat: false, roughness: 0.6)!;
-    _inkOutline(duckShape, r * 0.05);
+    _inkOutline(duckShape, r * 0.031);
     _body.add(duckShape);
     group.add(_body);
     _wake = tjs.Mesh(
@@ -1201,7 +1218,7 @@ class _HenView3D with _Fadable implements _Walker {
     final shape = _Merged();
     _henBody(shape, tjs.Matrix4(), r);
     final henShape = shape.mesh('hen-shape', flat: false, roughness: 0.8)!;
-    _inkOutline(henShape, r * 0.05);
+    _inkOutline(henShape, r * 0.029);
     _body.add(henShape);
     _head = tjs.Group()
       ..name = 'hen-head'
@@ -1209,7 +1226,7 @@ class _HenView3D with _Fadable implements _Walker {
     final face = _Merged();
     _henHead(face, tjs.Matrix4(), r);
     final henFace = face.mesh('hen-face', flat: false, roughness: 0.7)!;
-    _inkOutline(henFace, r * 0.05);
+    _inkOutline(henFace, r * 0.027);
     _head.add(henFace);
     _body.add(_head);
     group.add(_body);
@@ -1338,12 +1355,12 @@ class _CrateView3D {
       ..position.setValues(box.position.x, floor, box.position.y);
     _spin = tjs.Group()..name = 'crate-spin';
     final body = tjs.Mesh(
-      tjs.BoxGeometry(size, size, size),
+      _bevelBox(size, size, size, bevel: size * 0.15),
       tjs.MeshStandardMaterial({
         tjs.MaterialProperty.map: texture,
-        tjs.MaterialProperty.roughness: 0.5,
-        tjs.MaterialProperty.metalness: 0.0,
-        tjs.MaterialProperty.emissive: _lin(0x3C2400),
+        tjs.MaterialProperty.roughness: 0.32,
+        tjs.MaterialProperty.metalness: 0.06,
+        tjs.MaterialProperty.emissive: _lin(0x572A03),
       }),
     )
       ..name = 'crate-body'

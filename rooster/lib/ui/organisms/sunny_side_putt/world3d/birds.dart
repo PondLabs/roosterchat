@@ -12,14 +12,14 @@ abstract final class _Bird {
   static const white = 0xFCF8F1;
   static const covert = 0xF4ECDF;
   static const wing = 0xEDE3D3;
-  static const flight = 0xE3D6C2;
-  static const hackle = 0xF3DCAD;
-  static const hackleLight = 0xF8EBD2;
-  static const cream = 0xEEDFC8;
+  static const flight = 0xC99769;
+  static const hackle = 0xEEAA53;
+  static const hackleLight = 0xFFDB88;
+  static const cream = 0xF6C784;
 
   // The rooster's tail: near-black, and the green of its sheen.
-  static const sickle = 0x1F2622;
-  static const sheen = 0x2E5A45;
+  static const sickle = 0x233451;
+  static const sheen = 0x18867D;
 
   // Legs and feet: yellow-orange scales, darker claws, a pale spur.
   static const leg = 0xF7A928;
@@ -214,6 +214,57 @@ tjs.Matrix4 _aimed(
 /// [local] placed inside [frame].
 tjs.Matrix4 _within(tjs.Matrix4 frame, tjs.Matrix4 local) =>
     frame.clone()..multiply(local);
+
+/// Two curved mandibles meeting at a dark crease. Built pointing
+/// along +x so the same bill can fit the host, hens and hatchlings.
+void _bill(
+    _Merged into, tjs.Matrix4 frame, double length, double width, int color,
+    {bool duck = false, bool small = false}) {
+  final sides = small ? 5 : 9;
+  final h = width * (duck ? 0.24 : 0.54);
+  final tip = width * (duck ? 0.8 : 0.3);
+  into
+    ..add(
+        _sweep([
+          (0, 0),
+          (length * 0.42, h * 0.09),
+          (length * 0.84, -h * 0.06),
+          (length, -h * 0.28)
+        ], [
+          h,
+          h * 0.98,
+          h * 0.62,
+          0
+        ], [
+          width * 0.84,
+          width,
+          tip,
+          0
+        ], sides: sides),
+        frame,
+        color,
+        baseShade: 0.63)
+    ..add(
+        _sweep([
+          (0, -h * 0.5),
+          (length * 0.42, -h * 0.54),
+          (length * 0.74, -h * 0.48),
+          (length * 0.94, -h * 0.29)
+        ], [
+          h * 0.55,
+          h * 0.66,
+          h * 0.48,
+          0
+        ], [
+          width * 0.72,
+          width * 0.9,
+          tip,
+          0
+        ], sides: sides),
+        frame,
+        _mix(color, 0xBE420E, 0.58),
+        baseShade: 0.7);
+}
 
 // ---- legs ------------------------------------------------------------------------
 
@@ -447,7 +498,7 @@ void _roosterBody(_Merged into, {bool light = false}) {
   for (final (z, rise, curl, length, width, hex) in [
     (-0.42, 1.95, 1.7, 3.0, 0.52, ink),
     (-0.26, 1.72, 2.1, 3.8, 0.6, spruce),
-    (-0.08, 1.55, 2.5, 4.7, 0.7, ink),
+    (-0.08, 1.5, 2.5, 5.05, 0.85, _Bird.sickle),
     (0.1, 1.62, 2.45, 4.5, 0.68, _Bird.sheen),
     (0.27, 1.8, 2.0, 3.7, 0.6, _Bird.sickle),
     (0.43, 2.0, 1.65, 3.0, 0.52, spruce),
@@ -472,8 +523,9 @@ void _roosterWing(_Merged into, double side, {bool light = false}) {
   into.add(
       tjs.SphereGeometry(1, light ? 10 : 16, light ? 7 : 12),
       _place(-0.35, -0.3, side * 0.25,
-          tilt: side * 0.12, roll: 0.15, sx: 1.35, sy: 0.68, sz: 0.32),
-      _Bird.covert);
+          tilt: side * 0.12, roll: 0.15, sx: 1.35, sy: 0.76, sz: 0.36),
+      _Bird.covert,
+      baseShade: 0.72);
   final face = tjs.Vector3(0, 0.12, side);
   for (var j = 0; j < 4; j++) {
     into.add(
@@ -591,7 +643,8 @@ void _henBody(_Merged into, tjs.Matrix4 frame, double r, {bool small = false}) {
                 -r * (0.86 - k * 0.12),
                 tjs.Vector3(0, math.sin(rise), -math.cos(rise)),
                 tjs.Vector3(1, 0, 0))),
-        i.isEven ? _Bird.cream : _Bird.white);
+        i.isEven ? _Bird.cream : _Bird.flight,
+        baseShade: 0.7);
   }
 }
 
@@ -603,17 +656,12 @@ void _henHead(_Merged into, tjs.Matrix4 frame, double r, {bool small = false}) {
   final comb = _hexOf(PuttPalette.comb);
   final yolk = _hexOf(PuttPalette.yolk);
   final ink = _hexOf(PuttPalette.ink);
-  into
-    ..add(tjs.SphereGeometry(r * 0.42, small ? 8 : 16, small ? 6 : 12),
-        frame.clone(), _Bird.white)
-    ..add(
-        tjg.ConeGeometry(r * 0.14, r * 0.38, small ? 5 : 8),
-        _within(frame, _place(0, -r * 0.02, r * 0.5, tilt: math.pi / 2 + 0.12)),
-        yolk)
-    ..add(
-        tjg.ConeGeometry(r * 0.09, r * 0.22, small ? 5 : 8),
-        _within(frame, _place(0, -r * 0.12, r * 0.45, tilt: math.pi / 2 - 0.2)),
-        _shade(yolk, 0.9));
+  into.add(tjs.SphereGeometry(r * 0.46, small ? 9 : 19, small ? 6 : 14), frame,
+      _Bird.white,
+      baseShade: 0.83);
+  _bill(into, _within(frame, _place(0, -r * 0.02, r * 0.34, yaw: -math.pi / 2)),
+      r * 0.41, r * 0.33, yolk,
+      small: small);
   for (final side in [-1.0, 1.0]) {
     into.add(
         tjs.SphereGeometry(r * 0.1, small ? 5 : 10, small ? 4 : 8),
@@ -630,13 +678,24 @@ void _henHead(_Merged into, tjs.Matrix4 frame, double r, {bool small = false}) {
         _within(frame, _place(0, r * y, r * z, sx: 0.55)), comb);
   }
   for (final side in [-1.0, 1.0]) {
-    into.add(tjs.SphereGeometry(r * 0.07, small ? 5 : 8, small ? 4 : 6),
-        _within(frame, _place(side * r * 0.3, r * 0.08, r * 0.24)), ink);
+    into.add(
+        tjs.SphereGeometry(r * 0.085, small ? 5 : 10, small ? 4 : 7),
+        _within(
+            frame, _place(side * r * 0.305, r * 0.085, r * 0.315, sy: 1.16)),
+        ink);
     if (!small) {
-      into.add(
-          tjs.SphereGeometry(r * 0.025, 6, 5),
-          _within(frame, _place(side * r * 0.35, r * 0.11, r * 0.28)),
-          _Bird.white);
+      into
+        ..add(
+            tjs.SphereGeometry(r * 0.031, 7, 5),
+            _within(frame, _place(side * r * 0.352, r * 0.125, r * 0.369)),
+            _Bird.white)
+        ..add(
+            tjs.SphereGeometry(r * 0.095, 10, 6),
+            _within(
+                frame,
+                _place(side * r * 0.365, -r * 0.067, r * 0.27,
+                    yaw: side * 0.92, sy: 0.55, sz: 0.24)),
+            0xFF9781);
     }
   }
 }
