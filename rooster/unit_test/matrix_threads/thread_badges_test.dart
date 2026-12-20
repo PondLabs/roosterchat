@@ -106,7 +106,11 @@ void main() {
         host(ThreadUnreadBadge(room: room.matrixRoom, threadRootId: root)));
     expect(plain, findsOneWidget);
 
-    MatrixThreadUnread.clearLocally(room.matrixRoom, root);
+    // Clearing the badge also writes to SQLite, which uses real timers.
+    await tester.runAsync(() async {
+      MatrixThreadUnread.clearLocally(room.matrixRoom, root);
+      await pumpEventQueue();
+    });
     await tester.pump();
 
     expect(plain, findsNothing);

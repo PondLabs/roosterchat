@@ -16,6 +16,7 @@ import 'package:rooster/main.dart';
 import 'package:rooster/ui/navigation/adaptive_dialog.dart';
 import 'package:rooster/ui/navigation/quick_switcher.dart';
 import 'package:rooster/ui/organisms/invitation_view/send_invitation.dart';
+import 'package:rooster/ui/organisms/notifications/space_message_toasts.dart';
 import 'package:rooster/ui/organisms/update_installed_dialog/update_installed_dialog.dart';
 import 'package:rooster/ui/organisms/user_profile/user_profile.dart';
 import 'package:rooster/ui/pages/get_or_create_room/get_or_create_room.dart';
@@ -342,11 +343,13 @@ class MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).mobile) {
-      return MainPageViewMobile(this);
-    } else {
-      return MainPageViewDesktop(this);
-    }
+    return SpaceMessageToasts(
+      currentRoom: currentRoom,
+      currentSpace: currentSpace,
+      child: MediaQuery.sizeOf(context).mobile
+          ? MainPageViewMobile(this)
+          : MainPageViewDesktop(this),
+    );
   }
 
   void selectSpace(Space? space) {

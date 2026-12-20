@@ -49,6 +49,10 @@ class NotificationManager {
               "the app's notification filters stopped the notification; "
               "modifier is its technical name");
 
+  /// The main page handles messages from other spaces while in focus.
+  /// Returning true replaces the system toast for this message.
+  static bool Function(MessageNotificationContent, Space)? showSpaceToast;
+
   static Notifier? _notifier;
 
   static Notifier? get notifier => _notifier;
@@ -87,10 +91,6 @@ class NotificationManager {
     addModifier(NotificationModifierSuppressActiveRoom());
     if (BuildConfig.ANDROID) {
       addModifier(NotificationModifierSuppressOtherActiveDevice());
-    }
-
-    if (PlatformUtils.isLinux) {
-      addModifier(NotificationModifierLinuxFormatting());
     }
 
     notifierLoading = _notifier?.init();
@@ -141,16 +141,28 @@ class NotificationManager {
   static Future<void> notify(NotificationContent notification,
       {bool forceShow = false,
       Function(String reason)? onNotificationRejected}) async {
-    if (_notifier == null) {
-      Log.e("Failed to show notification, notifier has not been initialzied");
-      onNotificationRejected?.call(messageNotificationNotifierNotReady);
-      return;
-    }
-
     NotificationContent? content = notification;
 
     if (preferences.enableNotifications.value == false) {
       return;
+    }
+
+    Space? space;
+    if (!forceShow &&
+        notification is MessageNotificationContent &&
+        !notification.isDirectMessage &&
+        notification.room != null) {
+      final parents = notification.room!.client.spaces
+          .where((s) => s.containsRoom(notification.roomId));
+      if (parents.isNotEmpty) {
+        space = parents
+            .where((s) =>
+                s.pushRule == PushRule.notify ||
+                (s.pushRule == PushRule.mentionsOnly &&
+                    notification.mentionsMe))
+            .firstOrNull;
+        if (space == null) return;
+      }
     }
 
     // Before any await: the copies arrive together.
@@ -187,7 +199,28 @@ class NotificationManager {
     if (content is MessageNotificationContent && GameOverlay.supported) {
       GameOverlay.instance.showMessage(content);
     }
-    await _notifier!.notify(content!);
+    if (content is MessageNotificationContent) {
+      final inApp = space != null &&
+          showSpaceToast != null &&
+          content.priority == NotificationPriority.normal &&
+          await NotificationModifierSuppressActiveRoom.appIsFocused() &&
+          showSpaceToast?.call(content, space) == true;
+      if (_notifier is LinuxNotifier || _notifier is WindowsNotifier) {
+        getSoundPlayer().open(Media("asset:///assets/sound/message.ogg"));
+      }
+      if (inApp) return;
+    }
+
+    final notifier = _notifier;
+    if (notifier == null) {
+      onNotificationRejected?.call(messageNotificationNotifierNotReady);
+      return;
+    }
+    // Only the Linux notification server expects markup in the body.
+    if (notifier is LinuxNotifier) {
+      content = await NotificationModifierLinuxFormatting().process(content!);
+    }
+    if (content != null) await notifier.notify(content);
   }
 
   /// What clicking a notification does: open its room, in its space, and

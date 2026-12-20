@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:rooster/client/client.dart';
 import 'package:rooster/client/components/space_component.dart';
 import 'package:rooster/client/member.dart';
@@ -120,6 +121,23 @@ abstract class Space {
 
   int get displayHighlightedNotificationCount =>
       pushRule == PushRule.dontNotify ? 0 : highlightedNotificationCount;
+
+  /// The badge for one space or a collapsed folder. A highlighted message
+  /// can also be in the ordinary count, and a channel can appear twice.
+  static int badgeCount(Iterable<Space> spaces) {
+    final counts = <Room, int>{};
+    for (final space in spaces) {
+      if (space.pushRule == PushRule.dontNotify) continue;
+      for (final room in space.roomsWithChildren) {
+        final count = space.pushRule == PushRule.mentionsOnly
+            ? room.displayHighlightedNotificationCount
+            : max(room.displayNotificationCount,
+                room.displayHighlightedNotificationCount);
+        if (count > 0) counts[room] = max(counts[room] ?? 0, count);
+      }
+    }
+    return counts.values.fold(0, (total, count) => total + count);
+  }
 
   bool containsRoom(String identifier);
 

@@ -28,6 +28,13 @@ class NotificationModifierSuppressActiveRoom implements NotificationModifier {
     });
   }
 
+  static Future<bool> appIsFocused() async {
+    if (PlatformUtils.isLinux || PlatformUtils.isWindows) {
+      return windowManager.isFocused();
+    }
+    return WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
   @override
   Future<NotificationContent?> process(NotificationContent content,
       {Function(String reason)? onNotificationRejected}) async {
@@ -35,22 +42,11 @@ class NotificationModifierSuppressActiveRoom implements NotificationModifier {
       return content;
     }
 
-    if (content is MessageNotificationContent) {
-      if (PlatformUtils.isLinux || PlatformUtils.isWindows) {
-        if (!await windowManager.isFocused()) {
-          return content;
-        }
-      } else {
-        if (WidgetsBinding.instance.lifecycleState !=
-            AppLifecycleState.resumed) {
-          return content;
-        }
-      }
-
-      if (content.roomId == roomId) {
-        onNotificationRejected?.call(messageNotificationSuppressedActiveRoom);
-        return null;
-      }
+    if (content is MessageNotificationContent &&
+        content.roomId == roomId &&
+        await appIsFocused()) {
+      onNotificationRejected?.call(messageNotificationSuppressedActiveRoom);
+      return null;
     }
 
     return content;

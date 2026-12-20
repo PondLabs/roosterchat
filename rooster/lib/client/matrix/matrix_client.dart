@@ -64,7 +64,7 @@ class MatrixClient extends Client {
   late matrix.Client _matrixClient;
   late final List<Component<MatrixClient>> componentsInternal;
 
-  Future? firstSync;
+  bool _isBackgroundService = false;
 
   bool firstSyncComplete = false;
 
@@ -394,6 +394,7 @@ class MatrixClient extends Client {
     bool loadingFromCache, {
     bool isBackgroundService = false,
   }) async {
+    _isBackgroundService = isBackgroundService;
     if (!_matrixClient.isLogged()) {
       await Diagnostics.general.timeAsync("Matrix client init", () async {
         await _matrixClient.init(
@@ -404,12 +405,6 @@ class MatrixClient extends Client {
       });
 
       await _updateOwnProfile();
-
-      if (!isBackgroundService) {
-        firstSync = _matrixClient.oneShotSync().then((_) {
-          firstSyncComplete = true;
-        });
-      }
     }
 
     // Fire and forget, so its failure must not become an uncaught error:
@@ -1104,6 +1099,12 @@ class MatrixClient extends Client {
   }
 
   void onSyncStatusChanged(matrix.SyncStatusUpdate event) {
+    // A fresh login starts sync inside the SDK and skips our init() path.
+    // Both new and restored accounts can notify after the first real sync.
+    if (!_isBackgroundService && event.status == matrix.SyncStatus.finished) {
+      firstSyncComplete = true;
+    }
+
     ClientConnectionStatus value = ClientConnectionStatus.unknown;
 
     var connected = _matrixClient.onSync.value != null &&

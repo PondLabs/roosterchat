@@ -68,16 +68,9 @@ class _SpaceGroupWidgetState extends State<SpaceGroupWidget> {
   }
 
   int notificationCount = 0;
-  int highlightNotificationCount = 0;
 
   void updateNotificationCounts() {
-    notificationCount = 0;
-    highlightNotificationCount = 0;
-
-    for (var entry in entries) {
-      notificationCount += entry.space.notificationCount;
-      highlightNotificationCount += entry.space.highlightedNotificationCount;
-    }
+    notificationCount = Space.badgeCount(entries.map((entry) => entry.space));
   }
 
   StreamSubscription? sub;
@@ -220,12 +213,12 @@ class _SpaceGroupWidgetState extends State<SpaceGroupWidget> {
                   child: Padding(
                     padding: const EdgeInsets.all(2.0),
                     child: AnimatedScale(
-                      scale: (expanded || highlightNotificationCount == 0)
-                          ? 0.0
-                          : 1.0,
+                      scale: (expanded || notificationCount == 0) ? 0.0 : 1.0,
                       duration: Duration(milliseconds: 300),
                       curve: Curves.easeOutExpo,
-                      child: NotificationBadge(highlightNotificationCount),
+                      child: IgnorePointer(
+                          child: NotificationBadge(notificationCount,
+                              maxCount: 99)),
                     ),
                   )),
             ],

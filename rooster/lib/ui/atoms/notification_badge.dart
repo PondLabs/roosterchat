@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
 class NotificationBadge extends StatelessWidget {
-  const NotificationBadge(this.count, {super.key, this.size = 16});
+  const NotificationBadge(this.count,
+      {super.key, this.size = 16, this.maxCount = 9});
   final double size;
   final int count;
+  final int maxCount;
 
   @override
   Widget build(BuildContext context) {
+    final label = count > maxCount ? "$maxCount+" : count.toString();
     return SizedBox(
-        width: size,
+        width: label.length > 2 ? size * 1.5 : size,
         height: size,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -16,7 +19,7 @@ class NotificationBadge extends StatelessWidget {
               color: Colors.red.shade600),
           child: Center(
             child: Text(
-              count > 9 ? "9+" : count.toString(),
+              label,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall!.copyWith(
                   fontWeight: FontWeight.bold,

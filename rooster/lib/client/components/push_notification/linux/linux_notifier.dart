@@ -19,7 +19,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_linux/src/model/hint.dart' as notif;
 import 'package:intl/intl.dart';
 import 'package:launcher_entry/launcher_entry.dart';
-import 'package:media_kit/media_kit.dart';
 import 'dart:ui' as ui;
 
 class LinuxNotifier implements Notifier {
@@ -264,9 +263,6 @@ class LinuxNotifier implements Notifier {
       "client_id": content.clientId,
       "event_id": content.eventId,
     };
-
-    var player = NotificationManager.getSoundPlayer();
-    player.open(Media("asset:///assets/sound/message.ogg"));
 
     flutterLocalNotificationsPlugin?.show(
         notificationId++, title, notificationBody,

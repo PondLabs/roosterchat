@@ -214,22 +214,24 @@ class MatrixSpace extends Space {
     _client = client;
     _displayName = room.getLocalizedDisplayname(const RoomNameLocalizations());
     _permissions = MatrixRoomPermissions(_matrixRoom);
+    // The first refresh adds the channels already loaded from disk.
+    _subscriptions = [
+      _rooms.onAdd.listen(_onRoomAdded),
+      _rooms.onRemove.listen((room) => _roomUpdates.remove(room)?.cancel()),
+    ];
     refresh();
 
     fullStateLoaded = _matrixRoom.postLoad();
     _components = ComponentRegistry.getMatrixSpaceComponents(client, this);
 
-    _subscriptions = List.from([
+    _subscriptions.addAll([
       client.onRoomAdded.listen(_onClientRoomAdded),
       client.onRoomRemoved.listen(onClientRoomRemoved),
       client.matrixClient.onSync.stream.listen(onMatrixSync),
       client.matrixClient.onRoomState.stream
           .where((i) => i.roomId == room.id)
           .listen(onStateChanged),
-
-      // Subscribe to all child update events
-      _rooms.onAdd.listen(_onRoomAdded),
-    ], growable: true);
+    ]);
   }
 
   void refresh() {
@@ -259,6 +261,10 @@ class MatrixSpace extends Space {
 
   @override
   Future<void> close() async {
+    for (final sub in _roomUpdates.values) {
+      sub.cancel();
+    }
+    _roomUpdates.clear();
     _rooms.close();
     _onChildUpdated.close();
     _onUpdate.close();
@@ -392,13 +398,15 @@ class MatrixSpace extends Space {
     });
   }
 
+  final Map<Room, StreamSubscription<void>> _roomUpdates = {};
+
   void _onRoomAdded(Room room) {
-    _subscriptions.add(room.onUpdate.listen((event) {
+    _roomUpdates[room] = room.onUpdate.listen((event) {
       _onChildUpdated.add(room);
       // Coalesce bursts of room updates within the same sync into one space
       // notification so the sidebar, nav bar counts, and badges rebuild once.
       _scheduleUpdate();
-    }));
+    });
   }
 
   @override

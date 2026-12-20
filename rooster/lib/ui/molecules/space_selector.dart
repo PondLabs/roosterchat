@@ -339,8 +339,7 @@ class SpaceSelectorState extends State<SpaceSelector> {
         width: width,
         onSelected: onSelected,
         showAvatarForSpace: showAvatarForSpace,
-        notificationCount: space.displayNotificationCount,
-        highlightedNotificationCount: space.displayHighlightedNotificationCount,
+        notificationCount: Space.badgeCount([space]),
         space: space,
       ),
     );
@@ -356,7 +355,6 @@ class SpaceSelectorState extends State<SpaceSelector> {
       required double width,
       void Function(Space space)? onSelected,
       required bool showAvatarForSpace,
-      required int highlightedNotificationCount,
       required int notificationCount,
       required Space space}) {
     return Stack(
@@ -374,7 +372,6 @@ class SpaceSelectorState extends State<SpaceSelector> {
                 clientId: space.client.identifier,
                 userColor: userColor,
                 userDisplayName: userDisplayName,
-                highlightedNotificationCount: highlightedNotificationCount,
                 notificationCount: notificationCount,
                 width: width,
                 placeholderColor: placeholderColor,

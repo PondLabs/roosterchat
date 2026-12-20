@@ -156,7 +156,9 @@ class AndroidNotifier implements Notifier {
           clientId: client.identifier,
           senderImage: user.avatar,
           roomImage: await room.getShortcutImage(),
-          isDirectMessage: isDirectMessage));
+          room: room,
+          isDirectMessage: isDirectMessage)
+        ..mentionsMe = event.mentionsSelf);
     }
   }
 

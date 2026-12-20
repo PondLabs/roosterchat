@@ -12,7 +12,6 @@ import 'package:rooster/utils/shortcuts_manager.dart';
 import 'package:desktop_notifications/desktop_notifications.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:win_toast/win_toast.dart';
 import 'package:path/path.dart' as p;
@@ -195,9 +194,6 @@ class WindowsNotifier implements Notifier {
     avatarFilePath = avatar == null ? "" : avatar.toFilePath();
 
     final xml = messageToastXml(content, avatarFilePath);
-
-    var player = NotificationManager.getSoundPlayer();
-    player.open(Media("asset:///assets/sound/message.ogg"));
 
     WinToast.instance().showCustomToast(xml: xml);
   }

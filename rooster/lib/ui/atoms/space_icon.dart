@@ -134,7 +134,7 @@ class _SpaceIconState extends State<SpaceIcon> {
     return Positioned(
       right: 0,
       top: 0,
-      child: NotificationBadge(badgeCount),
+      child: IgnorePointer(child: NotificationBadge(badgeCount, maxCount: 99)),
     );
   }
 
