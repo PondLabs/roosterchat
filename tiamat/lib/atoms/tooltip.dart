@@ -43,6 +43,12 @@ class _TooltipState extends State<Tooltip> {
   final controller = JustTheController();
 
   @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return JustTheTooltip(
         content: Theme(

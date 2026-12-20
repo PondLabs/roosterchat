@@ -16,7 +16,6 @@ import 'package:rooster/config/preferences.dart';
 import 'package:rooster/config/subplatforms/subplatforms.dart';
 import 'package:rooster/debug/log.dart';
 import 'package:rooster/diagnostic/diagnostics.dart';
-import 'package:rooster/rust/frb_generated.dart';
 import 'package:rooster/single_instance.dart';
 import 'package:rooster/ui/organisms/overlay_windows/overlay_window_manager.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_demo.dart';
@@ -58,7 +57,6 @@ import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:receive_intent/receive_intent.dart' hide Intent;
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tiamat/config/style/theme_changer.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:tiamat/config/style/theme_dark.dart';
@@ -281,23 +279,8 @@ WidgetsBinding ensureBindingInit() {
   return WidgetsFlutterBinding.ensureInitialized();
 }
 
-bool _rustLibReady = false;
-
 /// Initializes the bare necessities for the app to run in headless mode
 Future<void> initNecessary() async {
-  sqfliteFfiInit();
-  await preferences.init();
-  // Before anything shows a string or posts a notification.
-  await AppLanguage.load();
-  await initDatabaseServer();
-
-  // Integration tests call initNecessary once per test; the bridge only
-  // initializes once per process.
-  if ((PlatformUtils.isWindows || PlatformUtils.isLinux) && !_rustLibReady) {
-    await RustLib.init();
-    _rustLibReady = true;
-  }
-
   // The desktop adapters start their single authenticated CEF host lazily
   // on the first surface open; constructing them here makes the public
   // runtime available to desktop callers without starting a process during
@@ -310,15 +293,29 @@ Future<void> initNecessary() async {
 
   fileCache = FileCache.getFileCacheInstance();
 
+  // Preferences, the database isolate, and global config are independent:
+  // run them in parallel instead of sequentially.
   await Future.wait([
-    if (fileCache != null) fileCache!.init(),
+    preferences.init().then((_) => AppLanguage.load()),
+    initDatabaseServer().then((_) async {
+      if (fileCache != null) await fileCache!.init();
+    }),
     GlobalConfig.init(),
   ]);
 
-  fileCache?.clean();
-
   clientManager = await ClientManager.init();
   Diagnostics.setPostInit();
+
+  // Run cache expiration after ClientManager.init() so it does not delay
+  // startup; the indexed last_accessed_timestamp query is sub-millisecond when
+  // no entries are expired, and running it immediately ensures the cache
+  // schema opens cleanly without leaving a dangling timer across restarts.
+  final cache = fileCache;
+  if (cache != null) {
+    unawaited(cache.clean().catchError((Object e, StackTrace s) {
+      Log.onError(e, s, content: "Could not clean file cache");
+    }));
+  }
 
   shortcutsManager.init();
   NotificationManager.init();
@@ -329,6 +326,14 @@ Future<void> initNecessary() async {
 /// Initializes everything that is needed to run in GUI mode
 Future<void> initGuiRequirements() async {
   isHeadless = false;
+
+  // Give desktop more decoded-image headroom so switching rooms or viewing a
+  // photo does not evict visible avatars and thumbnails.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 1500;
+  final isDesktop =
+      PlatformUtils.isWindows || PlatformUtils.isLinux || PlatformUtils.isMacOS;
+  imageCache.maximumSizeBytes = isDesktop ? 200 << 20 : 120 << 20;
 
   // The app has its own right-click menus (messages, rooms, members); in
   // the browser the page's own menu would open over them.

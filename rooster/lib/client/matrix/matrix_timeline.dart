@@ -90,9 +90,9 @@ class MatrixTimeline extends Timeline {
       insertEvent(i, converted);
     }
 
-    // The room's first page of messages warms its previews as it is
-    // loaded, cards ready before the first scroll.
-    warmUpPreviews(events);
+    // Warm only the newest visible page of messages on room open so opening a
+    // room with hundreds of cached events does not scan/fetch offscreen links.
+    warmUpPreviews(events.take(30));
   }
 
   void onEventInserted(index) {

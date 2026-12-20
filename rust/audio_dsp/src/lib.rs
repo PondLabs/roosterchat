@@ -1001,9 +1001,11 @@ impl Dsp {
         self.suppressing = p.noise_suppression != 0;
         let (vad, have_vad) = if p.noise_suppression != 0 && !self.suppression_broken {
             flags |= REPORT_FLAG_NS_ACTIVE;
-            // Heard beside the model from the moment there is one, so that
-            // its state is current when it counts.
-            let raw_vad = if self.has_deep_filter() {
+            // Heard beside the model when automatic gating is active, so that
+            // its state is current when gate_vad needs both clean and raw VAD.
+            // In Off / Manual gate modes gate_vad does not use raw_vad, so we
+            // skip the second RNNoise neural pass entirely.
+            let raw_vad = if p.gate_mode == 2 && self.has_deep_filter() {
                 Some(self.denoise_raw.process_frame(&mut self.scratch_discard, &self.scratch_in))
             } else {
                 None

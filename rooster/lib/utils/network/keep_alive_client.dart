@@ -7,5 +7,6 @@ import 'package:rooster/utils/network/keep_alive_client_web.dart'
 /// `dart:io`'s 15 s, so a request made within it skips the TCP and TLS
 /// handshakes. In a browser the browser keeps its connections, and this is
 /// a plain [http.Client].
-http.Client keepAliveHttpClient(Duration idle) =>
-    platform.keepAliveHttpClient(idle);
+http.Client keepAliveHttpClient(Duration idle, {int? maxConnectionsPerHost}) =>
+    platform.keepAliveHttpClient(idle,
+        maxConnectionsPerHost: maxConnectionsPerHost);

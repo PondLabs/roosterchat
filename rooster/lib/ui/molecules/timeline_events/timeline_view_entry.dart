@@ -556,12 +556,14 @@ class TimelineViewEntryState extends State<TimelineViewEntry>
       }
     }
 
-    if (selected) {
-      result = Container(
-        color: Theme.of(context).hoverColor.withAlpha(5),
-        child: result,
-      );
-    }
+    // Keep a stable ColoredBox/DecoratedBox in the tree so toggling hover
+    // selection does not unmount/reparent AdaptiveContextMenu & MouseRegion.
+    result = ColoredBox(
+      color: selected
+          ? Theme.of(context).hoverColor.withAlpha(5)
+          : Colors.transparent,
+      child: result,
+    );
 
     if (highlighted) {
       result = Container(

@@ -61,9 +61,11 @@ class _SpaceIconState extends State<SpaceIcon> {
   bool selected = false;
 
   void onSelectedSpaceChanged(Space? event) {
+    final next = event?.identifier == widget.spaceId &&
+        event?.client.identifier == widget.clientId;
+    if (next == selected) return;
     setState(() {
-      selected = event?.identifier == widget.spaceId &&
-          event?.client.identifier == widget.clientId;
+      selected = next;
     });
   }
 

@@ -18,20 +18,39 @@ enum NewPasswordResult { valid, tooShort, noNumbers, noSymbols, noMixedCase }
 
 class TextUtils {
   static bool isEmoji(String text) {
-    var matches = EmojiMatcher.find(text);
-    if (matches.length != 1) return false;
-    return matches.single.start == 0 && matches.single.end == text.length;
+    if (text.isEmpty) return false;
+    // Fast-reject single ASCII characters (keycap emojis are >= 2 code units).
+    if (text.length == 1 && text.codeUnitAt(0) < 0x80) return false;
+    final match = regex.matchAsPrefix(text);
+    return match != null && match.end == text.length;
+  }
+
+  /// Whether [text] contains only Unicode emojis and whitespace (matching
+  /// `shouldDoBigEmoji` on plain text without running an HTML5 DOM parser).
+  /// When [allowEmpty] is false (default), requires at least one emoji.
+  static bool isEmojiOnly(String text, {bool allowEmpty = false}) {
+    var hasEmoji = false;
+    for (final char in text.characters) {
+      if (char.length == 1) {
+        final code = char.codeUnitAt(0);
+        if (code <= 0x20 && char.trim().isEmpty) continue;
+        if (code < 0x80) return false;
+      } else if (char.trim().isEmpty) {
+        continue;
+      }
+      if (!isEmoji(char)) return false;
+      hasEmoji = true;
+    }
+    return hasEmoji || allowEmpty;
   }
 
   static String linkifyStringHtml(String text) {
-    var matches = _urlRegex.allMatches(text);
-    List<String> urlsToReplace = List.empty(growable: true);
+    final seen = <String>{};
+    final urlsToReplace = <String>[];
 
-    for (int i = 0; i < matches.length; i++) {
-      var match = matches.elementAt(i);
-      var link = text.substring(match.start, match.end);
-
-      if (!urlsToReplace.contains(link)) {
+    for (final match in _urlRegex.allMatches(text)) {
+      final link = text.substring(match.start, match.end);
+      if (seen.add(link)) {
         urlsToReplace.add(link);
       }
     }
@@ -87,38 +106,26 @@ class TextUtils {
       {required InlineSpan Function(String matchedText, TextStyle? theme)
           builder,
       TextStyle? style}) {
-    if (matches.isEmpty) return [TextSpan(text: text, style: style)];
+    final iterator = matches.iterator;
+    if (!iterator.moveNext()) return [TextSpan(text: text, style: style)];
 
-    List<InlineSpan> span = List.empty(growable: true);
-    for (int i = 0; i < matches.length; i++) {
-      var match = matches.elementAt(i);
-
-      String? pre;
-
-      if (i == 0 && match.start > 0) {
-        pre = text.substring(0, match.start);
-      } else if (i > 0) {
-        var start = match.start;
-        var end = matches.elementAt(i - 1).end;
-
-        if (start != end) {
-          var previous = matches.elementAt(i - 1);
-          pre = text.substring(previous.end, match.start);
-        }
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    do {
+      final match = iterator.current;
+      if (match.start > cursor) {
+        spans.add(
+            TextSpan(text: text.substring(cursor, match.start), style: style));
       }
+      spans.add(builder(text.substring(match.start, match.end), style));
+      cursor = match.end;
+    } while (iterator.moveNext());
 
-      if (pre != null) {
-        span.add(TextSpan(text: pre, style: style));
-      }
-
-      span.add(builder(text.substring(match.start, match.end), style));
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor), style: style));
     }
 
-    if (matches.last.end != text.length) {
-      span.add(TextSpan(text: text.substring(matches.last.end), style: style));
-    }
-
-    return span;
+    return spans;
   }
 
   static NewPasswordResult isValidPassword(
@@ -147,6 +154,34 @@ class TextUtils {
     return NewPasswordResult.valid;
   }
 
+  static String? _cachedDateLocale;
+  static intl.DateFormat? _monthWeekdayDayFormat;
+  static intl.DateFormat? _yearMonthWeekdayDayFormat;
+  static intl.DateFormat? _specificDateFormat;
+
+  static String? _cachedNumberLocale;
+  static intl.NumberFormat? _wholeFileSizeFormat;
+  static intl.NumberFormat? _fractionalFileSizeFormat;
+
+  static void _ensureDateFormats() {
+    final locale = intl.Intl.getCurrentLocale();
+    if (_cachedDateLocale == locale) return;
+    _cachedDateLocale = locale;
+    _monthWeekdayDayFormat =
+        intl.DateFormat(intl.DateFormat.MONTH_WEEKDAY_DAY, locale);
+    _yearMonthWeekdayDayFormat =
+        intl.DateFormat(intl.DateFormat.YEAR_MONTH_WEEKDAY_DAY, locale);
+    _specificDateFormat = intl.DateFormat(null, locale);
+  }
+
+  static void _ensureNumberFormats() {
+    final locale = intl.Intl.getCurrentLocale();
+    if (_cachedNumberLocale == locale) return;
+    _cachedNumberLocale = locale;
+    _wholeFileSizeFormat = intl.NumberFormat('0', locale);
+    _fractionalFileSizeFormat = intl.NumberFormat('0.00', locale);
+  }
+
   static String timestampToLocalizedTime(DateTime time, BuildContext context) {
     var difference = DateTime.now().difference(time);
 
@@ -155,17 +190,17 @@ class TextUtils {
           .formatTimeOfDay(TimeOfDay.fromDateTime(time));
     }
 
+    _ensureDateFormats();
     if (difference.inDays < 365) {
-      return intl.DateFormat(intl.DateFormat.MONTH_WEEKDAY_DAY)
-          .format(time.toLocal());
+      return _monthWeekdayDayFormat!.format(time.toLocal());
     }
 
-    return intl.DateFormat(intl.DateFormat.YEAR_MONTH_WEEKDAY_DAY)
-        .format(time.toLocal());
+    return _yearMonthWeekdayDayFormat!.format(time.toLocal());
   }
 
   static String timestampToLocalizedTimeSpecific(DateTime time, context) {
-    return intl.DateFormat().format(time.toLocal());
+    _ensureDateFormats();
+    return _specificDateFormat!.format(time.toLocal());
   }
 
   static String labelAppDurationSeconds(int seconds) =>
@@ -189,7 +224,6 @@ class TextUtils {
   static String readableFileSize(num number, {bool base1024 = true}) {
     const List<String> affixes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
     const useBase1024 = true;
-    const int round = 2;
 
     // ignore: dead_code
     num divider = useBase1024 ? 1024 : 1000;
@@ -210,9 +244,10 @@ class TextUtils {
 
     // Two decimals, none when both are zero, with the language's decimal
     // separator ("1,5 MB" in Portuguese).
+    _ensureNumberFormats();
     final whole = (value * 100).round() % 100 == 0;
-    final result =
-        intl.NumberFormat(whole ? '0' : '0.${'0' * round}').format(value);
+    final result = (whole ? _wholeFileSizeFormat! : _fractionalFileSizeFormat!)
+        .format(value);
 
     return "$result ${affixes[affix]}";
   }

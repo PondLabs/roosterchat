@@ -101,6 +101,10 @@ class QuickSwitcherSearchItemRoom implements QuickSwitcherSearchItem {
 
 class _QuickSwitcherState extends State<QuickSwitcher> {
   List<QuickSwitcherSearchItem> items = List.empty(growable: true);
+  late final Fuzzy<QuickSwitcherSearchItem> _allFuzzy;
+  late final Fuzzy<QuickSwitcherSearchItem> _userFuzzy;
+  late final List<Room> _sortedDirectMessages;
+  late final List<Room> _recentRooms;
 
   List<QuickSwitcherSearchItem> searchResults = List.empty();
 
@@ -119,6 +123,24 @@ class _QuickSwitcherState extends State<QuickSwitcher> {
         }
       }
     }
+
+    final fuzzyOptions = FuzzyOptions<QuickSwitcherSearchItem>(keys: [
+      WeightedKey(
+          name: "searchEntry",
+          getter: (result) => result.searchEntry,
+          weight: 1),
+      WeightedKey(name: "id", getter: (result) => result.id, weight: 1),
+    ]);
+    _allFuzzy = Fuzzy<QuickSwitcherSearchItem>(items, options: fuzzyOptions);
+    _userFuzzy = Fuzzy<QuickSwitcherSearchItem>(
+      items.where((i) => i.id.startsWith("@")).toList(),
+      options: fuzzyOptions,
+    );
+    _sortedDirectMessages = clientManager!.directMessages.directMessageRooms
+        .sorted((a, b) => b.lastEventTimestamp.compareTo(a.lastEventTimestamp));
+    _recentRooms = clientManager!.rooms
+        .sorted((a, b) => b.lastEventTimestamp.compareTo(a.lastEventTimestamp))
+        .sublist(0, clientManager!.rooms.length.clamp(0, 4));
 
     super.initState();
   }
@@ -166,31 +188,30 @@ class _QuickSwitcherState extends State<QuickSwitcher> {
         tiamat.Panel(
           mode: TileType.surfaceContainerLow,
           header: QuickSwitcher.labelAppQuickSwitcherDirectMessages,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                for (var room in clientManager!
-                    .directMessages.directMessageRooms
-                    .sorted((a, b) =>
-                        b.lastEventTimestamp.compareTo(a.lastEventTimestamp)))
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () {
-                        EventBus.doOpenRoom(room.identifier,
-                            clientId: room.client.identifier);
+          child: SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _sortedDirectMessages.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final room = _sortedDirectMessages[index];
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      EventBus.doOpenRoom(room.identifier,
+                          clientId: room.client.identifier);
 
-                        Navigator.of(context).pop();
-                      },
-                      child: tiamat.Avatar(
-                          image: room.avatar,
-                          placeholderColor: room.defaultColor,
-                          placeholderText: room.displayName),
-                    ),
-                  )
-              ],
+                      Navigator.of(context).pop();
+                    },
+                    child: tiamat.Avatar(
+                        image: room.avatar,
+                        placeholderColor: room.defaultColor,
+                        placeholderText: room.displayName),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -200,10 +221,7 @@ class _QuickSwitcherState extends State<QuickSwitcher> {
             child: Column(
               spacing: 0,
               children: [
-                for (var room in clientManager!.rooms
-                    .sorted((a, b) =>
-                        b.lastEventTimestamp.compareTo(a.lastEventTimestamp))
-                    .sublist(0, clientManager!.rooms.length.clamp(0, 4)))
+                for (var room in _recentRooms)
                   RoomPanelView(
                     onTap: () {
                       EventBus.doOpenRoom(room.identifier,
@@ -240,30 +258,8 @@ class _QuickSwitcherState extends State<QuickSwitcher> {
       return;
     }
 
-    var searchItems = items;
-    var searchText = text;
-
-    if (text.startsWith("@")) {
-      searchItems = items.where((i) => i.id.startsWith("@")).toList();
-    }
-
-    var fuzzy = Fuzzy<QuickSwitcherSearchItem>(searchItems,
-        options: FuzzyOptions(keys: [
-          WeightedKey(
-              name: "searchEntry",
-              getter: (result) {
-                return result.searchEntry;
-              },
-              weight: 1),
-          WeightedKey(
-              name: "id",
-              getter: (result) {
-                return result.id;
-              },
-              weight: 1)
-        ]));
-
-    var results = fuzzy.search(searchText, 5).map((e) => e.item).toList();
+    final fuzzy = text.startsWith("@") ? _userFuzzy : _allFuzzy;
+    var results = fuzzy.search(text, 5).map((e) => e.item).toList();
     setState(() {
       searchResults = results;
     });

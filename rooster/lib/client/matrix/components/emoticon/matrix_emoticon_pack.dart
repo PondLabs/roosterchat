@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart';
 import 'package:rooster/client/components/emoticon/emoji_pack.dart';
 import 'package:rooster/client/components/emoticon/emoticon.dart';
 import 'package:rooster/client/matrix/components/emoticon/matrix_emoticon.dart';
@@ -17,26 +16,60 @@ class MatrixEmoticonPack implements EmoticonPack {
   late final MatrixEmoticonComponent component;
   String stateKey;
 
-  @override
-  List<MatrixEmoticon> get emotes {
-    final images = state.tryGetMap<String, Map<String, dynamic>>("images");
+  Map<String, dynamic>? _cachedState;
+  List<MatrixEmoticon>? _cachedEmotes;
+  List<Emoticon>? _cachedEmoji;
+  List<Emoticon>? _cachedStickers;
+  Map<String, MatrixEmoticon>? _cachedByShortcode;
+  ImageProvider? _cachedImage;
+  bool _imageCached = false;
 
-    if (images == null) {
-      return List.empty();
+  void _ensureParsed() {
+    if (identical(_cachedState, state) && _cachedEmotes != null) return;
+    _cachedState = state;
+    _imageCached = false;
+    _cachedImage = null;
+
+    final images = state.tryGetMap<String, Map<String, dynamic>>("images");
+    if (images == null || images.isEmpty) {
+      _cachedEmotes = const [];
+      _cachedEmoji = const [];
+      _cachedStickers = const [];
+      _cachedByShortcode = const {};
+      return;
     }
 
-    return images.entries
-        .where((e) => e.value.tryGet<String>("url") != null)
-        .map((e) {
+    final packUsage = usage;
+    final matrixClient = component.client.getMatrixClient();
+    final emotesList = <MatrixEmoticon>[];
+    final emojiList = <Emoticon>[];
+    final stickerList = <Emoticon>[];
+    final byShortcode = <String, MatrixEmoticon>{};
+
+    for (final e in images.entries) {
+      final url = e.value.tryGet<String>("url");
+      if (url == null) continue;
       final shortCode = e.key;
-      final url = e.value.tryGet<String>("url")!;
       final usages = e.value.tryGetList<String>("usage");
+      final emoteUsage = usagesArrayToUsage(usages);
+      final emote = MatrixEmoticon(Uri.parse(url), matrixClient,
+          packUsage: packUsage, shortcode: shortCode, usage: emoteUsage);
+      emotesList.add(emote);
+      if (emote.isEmoji) emojiList.add(emote);
+      if (emote.isSticker) stickerList.add(emote);
+      byShortcode.putIfAbsent(shortCode, () => emote);
+    }
 
-      final usage = usagesArrayToUsage(usages);
+    _cachedEmotes = emotesList;
+    _cachedEmoji = emojiList;
+    _cachedStickers = stickerList;
+    _cachedByShortcode = byShortcode;
+  }
 
-      return MatrixEmoticon(Uri.parse(url), component.client.getMatrixClient(),
-          packUsage: this.usage, shortcode: shortCode, usage: usage);
-    }).toList();
+  @override
+  List<MatrixEmoticon> get emotes {
+    _ensureParsed();
+    return _cachedEmotes!;
   }
 
   late Map<String, dynamic> state;
@@ -56,16 +89,20 @@ class MatrixEmoticonPack implements EmoticonPack {
 
   @override
   ImageProvider? get image {
+    _ensureParsed();
+    if (_imageCached) return _cachedImage;
+    _imageCached = true;
     final pack = state.tryGetMap<String, dynamic>("pack");
 
     final url = pack?.tryGet<String>("avatar_url");
 
     if (url != null) {
-      return MatrixMxcImage(Uri.parse(url), component.client.getMatrixClient(),
+      _cachedImage = MatrixMxcImage(
+          Uri.parse(url), component.client.getMatrixClient(),
           doFullres: true, fullResHeight: 64);
     }
 
-    return null;
+    return _cachedImage;
   }
 
   @override
@@ -126,12 +163,16 @@ class MatrixEmoticonPack implements EmoticonPack {
   }
 
   @override
-  List<Emoticon> get emoji =>
-      emotes.where((element) => element.isEmoji).toList();
+  List<Emoticon> get emoji {
+    _ensureParsed();
+    return _cachedEmoji!;
+  }
 
   @override
-  List<Emoticon> get stickers =>
-      emotes.where((element) => element.isSticker).toList();
+  List<Emoticon> get stickers {
+    _ensureParsed();
+    return _cachedStickers!;
+  }
 
   @override
   String get identifier => stateKey;
@@ -182,7 +223,8 @@ class MatrixEmoticonPack implements EmoticonPack {
 
   @override
   Emoticon? getByShortcode(String shortcode) {
-    return emotes.firstWhereOrNull((i) => i.shortcode == shortcode);
+    _ensureParsed();
+    return _cachedByShortcode![shortcode];
   }
 
   @override

@@ -912,6 +912,8 @@ class PuttCameraRig {
     );
   }
 
+  final tjs.Vector3 _lookAtScratch = tjs.Vector3();
+
   /// Raise the eye and the target together to keep the pitch unchanged.
   void applyTo(tjs.PerspectiveCamera camera, {double elevation = 0}) {
     final at = cameraPositionOf(target)..y += elevation;
@@ -923,7 +925,9 @@ class PuttCameraRig {
       at.z += math.sin(_clock * 53 + 2.1) * _shake;
     }
     camera.position.setFrom(at);
-    camera.lookAt(tjs.Vector3(target.x, elevation, target.y));
+    _lookAtScratch.setValues(target.x, elevation, target.y);
+    camera.lookAt(_lookAtScratch);
+    camera.updateMatrixWorld(true);
   }
 }
 
@@ -1578,13 +1582,22 @@ class PuttWorld3D {
 
   final tjs.Quaternion _roll = tjs.Quaternion();
   final tjs.Vector3 _viewAxis = tjs.Vector3(0, 0, 1);
+  final List<_Billboard> _billboards = [];
+  int _billboardsVersion = -1;
 
   /// Turns every billboard (trails, bursts, effects, glints, the sun) to
   /// face the camera, each spun by its own roll.
   void _faceCamera() {
+    if (_billboardsVersion != _Billboard._version) {
+      _billboards.clear();
+      scene.traverse((object) {
+        if (object is _Billboard) _billboards.add(object);
+      });
+      _billboardsVersion = _Billboard._version;
+    }
     final facing = camera.quaternion;
-    scene.traverse((object) {
-      if (object is! _Billboard || !object.visible) return;
+    for (final object in _billboards) {
+      if (!object.visible) continue;
       object.quaternion.setFrom(facing);
       if (object.roll != 0) {
         object.quaternion
@@ -1593,7 +1606,7 @@ class PuttWorld3D {
       // The effects' pooled sprites skip the per-frame matrix work while
       // hidden (hundreds of them): one shown gets its matrix here.
       if (!object.matrixAutoUpdate) object.updateMatrix();
-    });
+    }
   }
 
   final tjs.Vector3 _mineInView = tjs.Vector3();
@@ -1794,14 +1807,20 @@ class PuttWorld3D {
   /// rules were crossed and re-crossed by every camera glide, so he
   /// flickered in and out of the farm all through a hole. Only his build
   /// changes with how tall he stands on the screen.
+  final tjs.Vector3 _hostHeadScratch = tjs.Vector3();
+  final tjs.Vector3 _hostFootScratch = tjs.Vector3();
+
   void _syncHost() {
     final figure = _hostFigure;
     final size = rig.viewport;
     if (figure == null || size.width <= 0 || size.height <= 0) return;
     final at = figure.position;
-    final head =
-        tjs.Vector3(at.x, at.y + 8.2 * figure.scale.y, at.z).project(camera);
-    final foot = tjs.Vector3(at.x, at.y, at.z).project(camera);
+    final head = _hostHeadScratch
+      ..setValues(at.x, at.y + 8.2 * figure.scale.y, at.z)
+      ..project(camera);
+    final foot = _hostFootScratch
+      ..setValues(at.x, at.y, at.z)
+      ..project(camera);
     if (head.z >= 1 || foot.z >= 1) return;
     // In full while he stands tall on the screen, light while small.
     _hostDetail?.standing(
@@ -1862,6 +1881,8 @@ class PuttWorld3D {
     return at((near + far) * 0.5);
   }
 
+  final tjs.Vector3 _projScratch = tjs.Vector3();
+
   /// The surface pixel a ground point projects to, through the same ray
   /// [screenToWorld] walks: the aim's pointer plumbing, the name tags and
   /// the e2e's drag math all lean on the read. [height] lifts the point
@@ -1870,9 +1891,10 @@ class PuttWorld3D {
     if (_disposed || rig.viewport.width <= 0 || rig.viewport.height <= 0) {
       return ui.Offset.zero;
     }
-    camera.updateMatrixWorld(true);
-    final point = tjs.Vector3(world.x, height + _ground.at(world), world.y)
-        .project(camera);
+    camera.updateMatrixWorld();
+    final point = _projScratch
+      ..setValues(world.x, height + _ground.at(world), world.y)
+      ..project(camera);
     return ui.Offset(
       (point.x + 1) / 2 * rig.viewport.width,
       (1 - point.y) / 2 * rig.viewport.height,
@@ -1883,8 +1905,9 @@ class PuttWorld3D {
   /// camera - the name tags hide when their egg is behind the lens.
   bool inFrontOfCamera(Vec2 world, {double height = 0}) {
     if (_disposed) return false;
-    final point = tjs.Vector3(world.x, height + _ground.at(world), world.y)
-        .project(camera);
+    final point = _projScratch
+      ..setValues(world.x, height + _ground.at(world), world.y)
+      ..project(camera);
     return point.z < 1 && point.z > -1;
   }
 

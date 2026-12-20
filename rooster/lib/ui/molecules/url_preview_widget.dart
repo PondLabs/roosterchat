@@ -110,6 +110,29 @@ class _UrlPreviewWidgetState extends State<UrlPreviewWidget> {
 
   bool isLoadingPlayback = false;
 
+  static String? _cachedDateLocale;
+  static intl.DateFormat? _cachedXDateFormat;
+  static String? _cachedNumberLocale;
+  static intl.NumberFormat? _cachedCompactFormat;
+
+  static intl.DateFormat _xDateFormat() {
+    final locale = intl.Intl.getCurrentLocale();
+    if (_cachedDateLocale != locale || _cachedXDateFormat == null) {
+      _cachedDateLocale = locale;
+      _cachedXDateFormat = intl.DateFormat.yMMMd().add_jm();
+    }
+    return _cachedXDateFormat!;
+  }
+
+  static intl.NumberFormat _compactFormat() {
+    final locale = intl.Intl.getCurrentLocale();
+    if (_cachedNumberLocale != locale || _cachedCompactFormat == null) {
+      _cachedNumberLocale = locale;
+      _cachedCompactFormat = intl.NumberFormat.compact();
+    }
+    return _cachedCompactFormat!;
+  }
+
   @override
   void initState() {
     final rng = Random();
@@ -118,12 +141,6 @@ class _UrlPreviewWidgetState extends State<UrlPreviewWidget> {
     bodyWidth2 = (rng.nextDouble() * 200) + 100;
 
     super.initState();
-  }
-
-  @override
-  void didChangeDependencies() {
-    setState(() {});
-    super.didChangeDependencies();
   }
 
   CompositeVideoProvider get provider =>
@@ -1006,8 +1023,7 @@ class _UrlPreviewWidgetState extends State<UrlPreviewWidget> {
                               Flexible(
                                 flex: 3,
                                 child: Text(
-                                  intl.DateFormat.yMMMd()
-                                      .add_jm()
+                                  _xDateFormat()
                                       .format(post.createdAt!.toLocal()),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -1441,7 +1457,7 @@ class _UrlPreviewWidgetState extends State<UrlPreviewWidget> {
           children: [
             Icon(icon),
             const SizedBox(width: 4),
-            Text(intl.NumberFormat.compact().format(count)),
+            Text(_compactFormat().format(count)),
           ],
         ),
       );

@@ -8,7 +8,13 @@
 //! rejects everything that would fold back. There is no added latency:
 //! output time zero is input time zero, which keeps positions exact.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use crate::ring::Frame;
+
+const MAX_CACHED_TABLES: usize = 32;
+static TABLE_CACHE: OnceLock<Mutex<HashMap<(u64, u64), Arc<Vec<f32>>>>> = OnceLock::new();
 
 const PHASES: usize = 512;
 /// Kernel half-width in zero crossings of the lower rate.
@@ -27,7 +33,7 @@ pub(crate) struct Resampler {
     /// Kernel reaches `half - 1` frames back and `half` frames forward.
     half: usize,
     taps: usize,
-    table: Vec<f32>,
+    table: Arc<Vec<f32>>,
     coeffs: Vec<f32>,
     hist: Vec<Frame>,
     /// Input index of `hist[0]`.
@@ -77,37 +83,53 @@ impl Resampler {
         let taps = 2 * half;
         // Cutoff in cycles per input frame.
         let fc = 0.5 * CUTOFF * scale;
-        let mut table = Vec::new();
-        if !passthrough {
-            table.reserve((PHASES + 1) * taps);
-            let i0_beta = bessel_i0(KAISER_BETA);
-            for j in 0..=PHASES {
-                let p = j as f64 / PHASES as f64;
-                let start = table.len();
-                for k in 0..taps {
-                    // Distance from the output instant to input tap k.
-                    let x = k as f64 - (half as f64 - 1.0) - p;
-                    let u = x / half as f64;
-                    let w = if u.abs() >= 1.0 {
-                        0.0
-                    } else {
-                        bessel_i0(KAISER_BETA * (1.0 - u * u).sqrt()) / i0_beta
-                    };
-                    let arg = 2.0 * fc * x;
-                    let sinc = if arg.abs() < 1e-12 {
-                        1.0
-                    } else {
-                        (std::f64::consts::PI * arg).sin() / (std::f64::consts::PI * arg)
-                    };
-                    table.push((2.0 * fc * sinc * w) as f32);
+        let table = if passthrough {
+            Arc::new(Vec::new())
+        } else {
+            let cache = TABLE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+            let key = (l, m);
+            let cached = cache.lock().ok().and_then(|map| map.get(&key).cloned());
+            if let Some(t) = cached {
+                t
+            } else {
+                let mut built = Vec::with_capacity((PHASES + 1) * taps);
+                let i0_beta = bessel_i0(KAISER_BETA);
+                for j in 0..=PHASES {
+                    let p = j as f64 / PHASES as f64;
+                    let start = built.len();
+                    for k in 0..taps {
+                        // Distance from the output instant to input tap k.
+                        let x = k as f64 - (half as f64 - 1.0) - p;
+                        let u = x / half as f64;
+                        let w = if u.abs() >= 1.0 {
+                            0.0
+                        } else {
+                            bessel_i0(KAISER_BETA * (1.0 - u * u).sqrt()) / i0_beta
+                        };
+                        let arg = 2.0 * fc * x;
+                        let sinc = if arg.abs() < 1e-12 {
+                            1.0
+                        } else {
+                            (std::f64::consts::PI * arg).sin() / (std::f64::consts::PI * arg)
+                        };
+                        built.push((2.0 * fc * sinc * w) as f32);
+                    }
+                    // Unity DC gain at every phase.
+                    let sum: f32 = built[start..].iter().sum();
+                    if sum.abs() > 1e-6 {
+                        built[start..].iter_mut().for_each(|c| *c /= sum);
+                    }
                 }
-                // Unity DC gain at every phase.
-                let sum: f32 = table[start..].iter().sum();
-                if sum.abs() > 1e-6 {
-                    table[start..].iter_mut().for_each(|c| *c /= sum);
+                let arc = Arc::new(built);
+                if let Ok(mut map) = cache.lock() {
+                    if map.len() >= MAX_CACHED_TABLES && !map.contains_key(&key) {
+                        map.clear();
+                    }
+                    map.insert(key, Arc::clone(&arc));
                 }
+                arc
             }
-        }
+        };
         Resampler {
             l,
             m,

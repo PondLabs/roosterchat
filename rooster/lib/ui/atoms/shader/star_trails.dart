@@ -14,9 +14,13 @@ class StarTrailsBackground extends StatefulWidget {
 class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
   static bool loadingShader = false;
   static FragmentShader? shader;
-  late Timer timer;
-  double delta = 0;
-  bool animate = true;
+  final ValueNotifier<double> _time = ValueNotifier<double>(0);
+  Timer? _timer;
+  bool _animate = true;
+  bool _tickerEnabled = false;
+  bool _frameCallbackScheduled = false;
+  Duration? _previous;
+  int _slowFrames = 0;
 
   void loadShader() async {
     loadingShader = true;
@@ -40,25 +44,76 @@ class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
     if (shader == null && loadingShader == false) {
       loadShader();
     }
-
-    WidgetsBinding.instance.addPostFrameCallback(update);
-
-    timer = Timer.periodic(const Duration(milliseconds: 16), frameTimer);
   }
 
-  void frameTimer(Timer timer) {
-    if (animate) {
-      setState(() {
-        delta += 1 / 60;
-      });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled == _tickerEnabled) return;
+    _tickerEnabled = enabled;
+    if (_tickerEnabled && _animate) {
+      _previous = null;
+      _startTimer();
+      _scheduleFrameTimingCheck();
     } else {
-      timer.cancel();
+      _timer?.cancel();
+      _timer = null;
     }
+  }
+
+  void _startTimer() {
+    if (_timer != null) return;
+    // Drive the shader via Timer.periodic + ValueNotifier + CustomPaint(repaint)
+    // instead of setState() (which rebuilt widget.child 60x/s) or a Ticker
+    // (which synchronously marks hasScheduledFrame=true inside every frame and
+    // prevents pumpAndSettle() from ever settling under fullyLive tests).
+    _timer = Timer.periodic(const Duration(milliseconds: 16), _frameTimer);
+  }
+
+  void _scheduleFrameTimingCheck() {
+    if (_frameCallbackScheduled || !_animate || !_tickerEnabled) return;
+    _frameCallbackScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback(_updateFrameTiming);
+  }
+
+  void _frameTimer(Timer timer) {
+    if (!_animate || !_tickerEnabled) {
+      timer.cancel();
+      if (identical(_timer, timer)) _timer = null;
+      return;
+    }
+    if (shader != null) {
+      _time.value += (1 / 60) * 0.3;
+    }
+  }
+
+  void _updateFrameTiming(Duration timeStamp) {
+    _frameCallbackScheduled = false;
+    if (!mounted || !_animate || !_tickerEnabled) return;
+    final prev = _previous;
+    if (prev != null) {
+      final diffMs = (timeStamp - prev).inMilliseconds;
+      if (diffMs > 34) {
+        _slowFrames += 1;
+        if (_slowFrames > 10) {
+          print("Disabling splash animation due to poor performance");
+          _animate = false;
+          _timer?.cancel();
+          _timer = null;
+          return;
+        }
+      }
+    }
+    _previous = timeStamp;
+    _scheduleFrameTimingCheck();
   }
 
   @override
   void dispose() {
-    timer.cancel();
+    _timer?.cancel();
+    _timer = null;
+    _time.dispose();
     super.dispose();
   }
 
@@ -67,59 +122,34 @@ class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
     if (shader == null) {
       return const Center(child: CircularProgressIndicator());
     } else {
-      return CustomPaint(
-        painter: StarTrailsPainter(shader!, delta * .3),
-        child: Container(
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: StarTrailsPainter(shader!, _time),
           child: widget.child,
         ),
       );
-    }
-  }
-
-  Duration? previous;
-  int slowFrames = 0;
-  void update(Duration timeStamp) {
-    if (previous != null) {
-      var diff = timeStamp - previous!;
-      var fps = 1000 / diff.inMilliseconds;
-
-      if (fps < 30) {
-        slowFrames += 1;
-      }
-
-      if (slowFrames > 10) {
-        print("Disabling splash animation due to poor performance");
-        animate = false;
-      }
-    }
-
-    if (animate) {
-      previous = timeStamp;
-      if (mounted) {
-        WidgetsBinding.instance.addPostFrameCallback(update);
-      }
     }
   }
 }
 
 class StarTrailsPainter extends CustomPainter {
   final FragmentShader shader;
-  final double time;
+  final ValueNotifier<double> time;
+  final Paint _paint = Paint();
 
-  const StarTrailsPainter(this.shader, this.time);
+  StarTrailsPainter(this.shader, this.time) : super(repaint: time);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
-    shader.setFloat(2, (time * 0.3) + 10);
+    shader.setFloat(2, (time.value * 0.3) + 10);
 
-    paint.shader = shader;
-    canvas.drawRect(Offset.zero & size, paint);
+    _paint.shader = shader;
+    canvas.drawRect(Offset.zero & size, _paint);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant StarTrailsPainter oldDelegate) =>
+      oldDelegate.shader != shader || oldDelegate.time != time;
 }

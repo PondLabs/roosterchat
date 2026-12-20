@@ -57,6 +57,18 @@ class PuttTag {
     this.eggWidth = 0,
   });
 
+  bool _sameVisual(PuttTag other) =>
+      playerId == other.playerId &&
+      name == other.name &&
+      color == other.color &&
+      (at.dx - other.at.dx).abs() < 0.25 &&
+      (at.dy - other.at.dy).abs() < 0.25 &&
+      dim == other.dim &&
+      avatar == other.avatar &&
+      look == other.look &&
+      compact == other.compact &&
+      (tail - other.tail).abs() < 0.25;
+
   PuttTag _laidAt(Offset to,
           {required bool compact, required double tail, bool? dim}) =>
       PuttTag(
@@ -98,13 +110,23 @@ class PuttTagBoard extends ChangeNotifier {
       Rect? screen}) {
     if (tags.isEmpty && _tags.isEmpty) return;
     final laid = declutterTags(tags, avoid: avoid, soft: soft);
-    _tags = [
+    final next = [
       for (final tag in laid)
         if (_kept(tag, screen) case final kept?)
           if (!hud.any((rect) => rect.overlaps(puttTagPill(kept, kept.at))))
             kept,
     ];
+    if (_sameTags(_tags, next)) return;
+    _tags = next;
     notifyListeners();
+  }
+
+  static bool _sameTags(List<PuttTag> a, List<PuttTag> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!a[i]._sameVisual(b[i])) return false;
+    }
+    return true;
   }
 
   /// [tag] inside [screen]: stepped in off an edge (its pointer leaning

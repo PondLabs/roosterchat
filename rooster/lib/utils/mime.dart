@@ -84,12 +84,13 @@ class Mime {
     return Icons.file_present;
   }
 
+  static final mime.MimeTypeResolver _resolver = mime.MimeTypeResolver()
+    ..addMagicNumber([0x42, 0x4d], "image/bmp")
+    ..addMagicNumber([0x3c, 0x73, 0x76, 0x67], "image/svg+xml"); // '<svg
+
   static String? lookupType(String filepath, {Uint8List? data}) {
-    var resolver = mime.MimeTypeResolver();
-    resolver.addMagicNumber([0x42, 0x4d], "image/bmp");
-    resolver.addMagicNumber([0x3c, 0x73, 0x76, 0x67], "image/svg+xml"); // '<svg
-    var type = resolver.lookup(filepath);
-    type ??= resolver.lookup(filepath, headerBytes: data);
+    var type = _resolver.lookup(filepath);
+    type ??= _resolver.lookup(filepath, headerBytes: data);
     return type;
   }
 }

@@ -28,7 +28,7 @@ class CacheFileProvider implements FileProvider {
   Future<Uint8List?> getFileData() async {
     final path = await fileCache?.fetchFile(fileIdentifier, getter);
     if (path != null) {
-      return File(path.toString()).readAsBytes();
+      return File.fromUri(path).readAsBytes();
     }
 
     return null;

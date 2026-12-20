@@ -217,9 +217,23 @@ class UserProfileViewState extends State<UserProfileView> {
     localTime = null;
     if (widget.timezone == null) return;
 
-    timezoneTimer = Timer.periodic(
-        const Duration(seconds: 1), (_) => setState(updateLocalTime));
     updateLocalTime();
+    // Only displays HH:MM (no seconds): check every 15s and rebuild ONLY when
+    // the displayed minute/day actually changes, instead of rebuilding the
+    // entire profile + sigma=40 blurred banner every second forever.
+    timezoneTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final prev = localTime;
+      updateLocalTime();
+      final next = localTime;
+      if (mounted &&
+          (prev == null ||
+              next == null ||
+              prev.minute != next.minute ||
+              prev.hour != next.hour ||
+              prev.day != next.day)) {
+        setState(() {});
+      }
+    });
   }
 
   void updateLocalTime() {
@@ -260,19 +274,22 @@ class UserProfileViewState extends State<UserProfileView> {
                               fit: BoxFit.cover,
                             )
                           : widget.userAvatar != null
-                              ? ClipRect(
-                                  child: ImageFiltered(
-                                    imageFilter: ImageFilter.blur(
-                                        sigmaX: 40,
-                                        sigmaY: 40,
-                                        tileMode: TileMode.repeated),
-                                    child: Container(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .surfaceContainer,
-                                      child: Image(
-                                        image: widget.userAvatar!,
-                                        fit: BoxFit.cover,
+                              ? RepaintBoundary(
+                                  child: ClipRect(
+                                    child: ImageFiltered(
+                                      imageFilter: ImageFilter.blur(
+                                          sigmaX: 16,
+                                          sigmaY: 16,
+                                          tileMode: TileMode.repeated),
+                                      child: Container(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surfaceContainer,
+                                        child: Image(
+                                          image: ResizeImage.resizeIfNeeded(
+                                              96, 96, widget.userAvatar!),
+                                          fit: BoxFit.cover,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -618,7 +635,7 @@ class UserProfileViewState extends State<UserProfileView> {
     var t = DateTime(l.year, l.month, l.day, l.hour, l.minute, l.second);
 
     var use24 = PlatformUtils.isAndroid
-        ? MediaQuery.of(context).alwaysUse24HourFormat
+        ? MediaQuery.alwaysUse24HourFormatOf(context)
         : false;
     var localDay = DateFormat(DateFormat.WEEKDAY).format(DateTime.now());
     var day = DateFormat(DateFormat.WEEKDAY).format(t);

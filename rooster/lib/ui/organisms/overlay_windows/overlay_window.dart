@@ -6,6 +6,7 @@ import 'package:rooster/ui/molecules/show_on_hover.dart';
 import 'package:rooster/ui/organisms/overlay_windows/overlay_window_manager.dart';
 import 'package:rooster/utils/scaled_app.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:tiamat/tiamat.dart' as tiamat;
 
 class OverlayWindowWidget extends StatefulWidget {
@@ -60,11 +61,12 @@ class _OverlayWindowState extends State<OverlayWindowWidget>
 
   late Size _currentSize;
   bool fullScreen = true;
+  late final Ticker _ticker;
 
   @override
   void initState() {
-    var ticker = createTicker(onTick);
-    ticker.start();
+    _ticker = createTicker(onTick);
+    _ticker.start();
 
     FlutterView view = WidgetsBinding.instance.platformDispatcher.views.first;
     Size size = view.physicalSize;
@@ -73,44 +75,66 @@ class _OverlayWindowState extends State<OverlayWindowWidget>
     super.initState();
   }
 
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  void _ensureTicking() {
+    if (!_ticker.isActive) {
+      _ticker.start();
+    }
+  }
+
   void onTick(Duration elapsed) {
+    final targetOff = targetOffset;
+    final targetSz = targetSize;
+    if (_currentSize == targetSz && offset == targetOff) {
+      _ticker.stop();
+      return;
+    }
+
     double delta = (elapsed.inMilliseconds.toDouble() / 1000.0).clamp(0, 1);
 
     var moveSpeed = delta * 0.5;
     var sizeSpeed = delta * 0.5;
-    var x = lerpDouble(offset.dx, targetOffset.dx, moveSpeed)!;
-    var y = lerpDouble(offset.dy, targetOffset.dy, moveSpeed)!;
+    var x = lerpDouble(offset.dx, targetOff.dx, moveSpeed)!;
+    var y = lerpDouble(offset.dy, targetOff.dy, moveSpeed)!;
 
-    var sizeX = lerpDouble(_currentSize.width, targetSize.width, sizeSpeed);
-    var sizeY = lerpDouble(_currentSize.height, targetSize.height, sizeSpeed);
+    var sizeX = lerpDouble(_currentSize.width, targetSz.width, sizeSpeed);
+    var sizeY = lerpDouble(_currentSize.height, targetSz.height, sizeSpeed);
 
     var newOffset = Offset(x, y);
     var newSize = Size(sizeX!, sizeY!);
 
+    var offsetDiff = (newOffset - targetOff).distance;
+    if (offsetDiff < 1) {
+      newOffset = targetOff;
+    }
+
+    var sizeDiff = (newSize.width - targetSz.width).abs() +
+        (newSize.height - targetSz.height).abs();
+    if (sizeDiff < 1) {
+      newSize = targetSz;
+    }
+
     if (newSize != _currentSize || newOffset != offset) {
-      var offsetDiff = (newOffset - targetOffset).distance;
-      Log.i("Offset difference: $offsetDiff");
-
-      if (offsetDiff < 1) {
-        newOffset = targetOffset;
-      }
-
-      var sizeDiff = (newSize.width - targetSize.width).abs() +
-          (newSize.height - targetSize.height).abs();
-
-      if (sizeDiff < 1) {
-        newSize = targetSize;
-      }
-
-      Log.i("Size Diff: ${sizeDiff}");
-
       setState(() {
         offset = newOffset;
         _currentSize = newSize;
-
-        Log.i("On Tick: ${offset}, ${_currentSize}");
       });
     }
+
+    if (newSize == targetSz && newOffset == targetOff) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ensureTicking();
   }
 
   @override
@@ -122,6 +146,7 @@ class _OverlayWindowState extends State<OverlayWindowWidget>
         setState(() {
           fullScreen = false;
         });
+        _ensureTicking();
       },
       child: Positioned(
         left: offset.dx,

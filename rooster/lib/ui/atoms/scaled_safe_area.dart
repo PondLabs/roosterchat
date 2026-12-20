@@ -15,28 +15,35 @@ class ScaledSafeArea extends SafeArea {
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMediaQuery(context));
-    EdgeInsets padding = MediaQuery.of(context).scale().viewPadding;
+    // Read only viewPaddingOf so keyboard viewInsets animations do not rebuild
+    // every pane wrapped in ScaledSafeArea on every frame.
+    final scale = ScaledWidgetsFlutterBinding.currentScale;
+    final EdgeInsets padding = MediaQuery.viewPaddingOf(context) / scale;
 
-    if (maintainBottomViewPadding) {
-      padding = padding.copyWith(
-          bottom: MediaQuery.of(context).scale().viewPadding.bottom);
-    }
+    final resolved = EdgeInsets.only(
+      left: math.max(left ? padding.left : 0.0, minimum.left),
+      top: math.max(top ? padding.top : 0.0, minimum.top),
+      right: math.max(right ? padding.right : 0.0, minimum.right),
+      bottom: math.max(bottom ? padding.bottom : 0.0, minimum.bottom),
+    );
+
+    final hasRemovedPadding = (left && padding.left != 0) ||
+        (top && padding.top != 0) ||
+        (right && padding.right != 0) ||
+        (bottom && padding.bottom != 0);
 
     return Padding(
-      padding: EdgeInsets.only(
-        left: math.max(left ? padding.left : 0.0, minimum.left),
-        top: math.max(top ? padding.top : 0.0, minimum.top),
-        right: math.max(right ? padding.right : 0.0, minimum.right),
-        bottom: math.max(bottom ? padding.bottom : 0.0, minimum.bottom),
-      ),
-      child: MediaQuery.removePadding(
-        context: context,
-        removeLeft: left,
-        removeTop: top,
-        removeRight: right,
-        removeBottom: bottom,
-        child: child,
-      ),
+      padding: resolved,
+      child: hasRemovedPadding
+          ? MediaQuery.removePadding(
+              context: context,
+              removeLeft: left,
+              removeTop: top,
+              removeRight: right,
+              removeBottom: bottom,
+              child: child,
+            )
+          : child,
     );
   }
 }

@@ -13,6 +13,7 @@ import 'package:rooster/client/matrix/auth/matrix_username_password_login_flow.d
 import 'package:rooster/client/matrix/components/matrix_sync_listener.dart';
 import 'package:rooster/client/matrix/components/profile/matrix_profile_component.dart';
 import 'package:rooster/client/matrix/components/user_presence/matrix_user_presence.dart';
+import 'package:rooster/client/components/soundboard/soundboard_component.dart';
 import 'package:rooster/client/components/space_categories/channel_categories.dart';
 import 'package:rooster/client/matrix/components/call_activity/matrix_call_activity_component.dart';
 import 'package:rooster/client/matrix/components/voice_channel_status/matrix_voice_channel_status_component.dart';
@@ -35,6 +36,7 @@ import 'package:rooster/main.dart';
 import 'package:rooster/cache/own_media_cache.dart';
 import 'package:rooster/client/matrix/matrix_mxc_image_provider.dart';
 import 'package:rooster/client/matrix/media/own_media.dart';
+import 'package:rooster/utils/network/keep_alive_client.dart';
 import 'package:rooster/utils/network/speed_http_client.dart';
 import 'package:rooster/utils/notifying_list.dart';
 import 'package:rooster/utils/notifying_list_filter.dart';
@@ -505,7 +507,11 @@ class MatrixClient extends Client {
       // A soft logout renews the token and sends the request again.
       httpClient: TokenRefreshingHttpClient(
         inner: SpeedHttpClient(
-          inner: transport,
+          inner: transport ??
+              keepAliveHttpClient(
+                const Duration(seconds: 60),
+                maxConnectionsPerHost: 12,
+              ),
           hosts: HostClassifier(homeserver: () => client.homeserver),
         ),
         refresher: tokenRefresher,
@@ -532,6 +538,15 @@ class MatrixClient extends Client {
         // The sidebar lists channels under these from the first frame.
         ChannelCategories.stateEventType,
         MatrixVoiceChannelStatusComponent.stateEventType,
+        // Call activities, soundboard sounds, widgets, pinned messages, topic,
+        // and history visibility are read on partial rooms without requiring
+        // eager postLoad() on startup.
+        MatrixCallActivityComponent.stateEventType,
+        SpaceSoundboardComponent.stateEventType,
+        "im.vector.modular.widgets",
+        matrix.EventTypes.RoomPinnedEvents,
+        matrix.EventTypes.RoomTopic,
+        matrix.EventTypes.HistoryVisibility,
       },
       supportedLoginTypes: {
         matrix.AuthenticationTypes.password,
@@ -605,7 +620,7 @@ class MatrixClient extends Client {
     }
   }
 
-  Future<void> _updateOwnProfile() async {
+  Future<void> _updateOwnProfile({bool blockOnFetch = false}) async {
     final id = _matrixClient.userID;
     if (id != null) {
       var data = await _matrixClient.database.getUserProfile(id);
@@ -617,9 +632,22 @@ class MatrixClient extends Client {
         ));
 
         // Update own profile, but lets not wait for it before continuing
-        _matrixClient.getProfileFromUserId(id).then(_setSelf);
-      } else {
+        unawaited(_matrixClient
+            .getProfileFromUserId(id)
+            .then(_setSelf)
+            .catchError((Object e, StackTrace s) {
+          Log.onError(e, s, content: "Could not refresh own profile");
+        }));
+      } else if (blockOnFetch) {
         _setSelf(await _matrixClient.getProfileFromUserId(id));
+      } else {
+        _setSelf(matrix.Profile(userId: id));
+        unawaited(_matrixClient
+            .getProfileFromUserId(id)
+            .then(_setSelf)
+            .catchError((Object e, StackTrace s) {
+          Log.onError(e, s, content: "Could not fetch own profile");
+        }));
       }
     }
   }
@@ -1093,6 +1121,15 @@ class MatrixClient extends Client {
         matrix.SyncStatus.finished => ClientConnectionStatus.connected,
         matrix.SyncStatus.error => ClientConnectionStatus.disconnected,
       };
+    }
+
+    // Avoid flooding connectionStatusChanged on every room processed during
+    // steady-state sync once already connected.
+    final prev = connectionStatusChanged.value;
+    if (value == ClientConnectionStatus.connected &&
+        prev != null &&
+        prev.status == ClientConnectionStatus.connected) {
+      return;
     }
 
     var result = ClientConnectionStatusUpdate(value);

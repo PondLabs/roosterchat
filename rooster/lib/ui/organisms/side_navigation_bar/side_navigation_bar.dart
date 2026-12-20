@@ -119,9 +119,18 @@ class _SideNavigationBarState extends State<SideNavigationBar> {
       _clientManager.onClientRemoved.stream.listen((_) => onSpaceUpdate()),
       _clientManager.onDirectMessageRoomUpdated.stream
           .listen(onDirectMessageUpdated),
-      _clientManager.onRoomUpdated.stream.listen((_) => setState(() {
-            updateNotificationCounts();
-          })),
+      _clientManager.onRoomUpdated.stream.listen((_) {
+        if (!mounted) return;
+        final prevH = highlightedNotificationCount;
+        final prevN = notificationCount;
+        final prevM = markedUnreadCount;
+        updateNotificationCounts();
+        if (highlightedNotificationCount != prevH ||
+            notificationCount != prevN ||
+            markedUnreadCount != prevM) {
+          setState(() {});
+        }
+      }),
       EventBus.setFilterClient.stream.listen(setFilterClient),
       SidebarEntriesComponent.onOrderChanged.listen((_) => onSpaceUpdate()),
       preferences.showRoomsInSidebar.onChanged.listen((_) => setState(() {

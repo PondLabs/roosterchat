@@ -228,6 +228,12 @@ dependency_overrides:
   matrix:
     path: ../third_party/matrix-dart-sdk
 
+  # Vendored Drift Matrix database implementation (see third_party/README.md):
+  # fixes O(U*(D+C)) device-key startup loading, O(R^2)/O(E^2) scans, missing
+  # secondary indexes, nested SAVEPOINTs, and per-event fragment rewrites.
+  matrix_dart_sdk_drift_db:
+    path: ../third_party/matrix-dart-sdk-drift-db
+
 dev_dependencies:
   drift_dev: ^2.28.0
   build_runner: ^2.4.11
@@ -280,7 +286,6 @@ flutter:
     - assets/images/effects/particles/
     - assets/images/placeholders/
     - assets/images/placeholders/photos/
-    - assets/emoji_data/
     - assets/emoji_data/shortcodes/
     - assets/js/package/
     - assets/vodozemac/

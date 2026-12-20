@@ -47,6 +47,8 @@ class _SpeakingIndicatorState extends State<SpeakingIndicator>
     duration: const Duration(milliseconds: 1200),
   );
 
+  late final Listenable _repaint = Listenable.merge([fade, waves]);
+
   @override
   void initState() {
     super.initState();
@@ -81,29 +83,33 @@ class _SpeakingIndicatorState extends State<SpeakingIndicator>
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      foregroundPainter: _SpeakingPainter(
-        fade: fade,
-        waves: waves,
-        radius: widget.radius,
-        ringGap: widget.ringGap,
-        ringWidth: widget.ringWidth,
-        waveTravel: widget.waveTravel,
+    return RepaintBoundary(
+      child: CustomPaint(
+        foregroundPainter: _SpeakingPainter(
+          repaint: _repaint,
+          fade: fade,
+          waves: waves,
+          radius: widget.radius,
+          ringGap: widget.ringGap,
+          ringWidth: widget.ringWidth,
+          waveTravel: widget.waveTravel,
+        ),
+        child: widget.child,
       ),
-      child: widget.child,
     );
   }
 }
 
 class _SpeakingPainter extends CustomPainter {
   _SpeakingPainter({
+    required Listenable repaint,
     required this.fade,
     required this.waves,
     required this.radius,
     required this.ringGap,
     required this.ringWidth,
     required this.waveTravel,
-  }) : super(repaint: Listenable.merge([fade, waves]));
+  }) : super(repaint: repaint);
 
   final Animation<double> fade;
   final Animation<double> waves;
@@ -113,6 +119,7 @@ class _SpeakingPainter extends CustomPainter {
   final double waveTravel;
 
   static const int waveCount = 2;
+  static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -126,19 +133,18 @@ class _SpeakingPainter extends CustomPainter {
 
     for (var i = 0; i < waveCount; i++) {
       final t = (waves.value + i / waveCount) % 1.0;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
+      _strokePaint
         ..strokeWidth = ringWidth * (1 - t) + 1
         ..color =
             SpeakingIndicator.color.withValues(alpha: 0.7 * (1 - t) * strength);
-      canvas.drawRRect(avatar.inflate(ringOffset + t * waveTravel), paint);
+      canvas.drawRRect(
+          avatar.inflate(ringOffset + t * waveTravel), _strokePaint);
     }
 
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
+    _strokePaint
       ..strokeWidth = ringWidth
       ..color = SpeakingIndicator.color.withValues(alpha: strength);
-    canvas.drawRRect(avatar.inflate(ringOffset), ring);
+    canvas.drawRRect(avatar.inflate(ringOffset), _strokePaint);
   }
 
   @override

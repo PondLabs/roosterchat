@@ -162,14 +162,14 @@ class BrowserFileRead extends Stream<List<int>>
       _givenToBrowser = true;
       return _source.file;
     }
-    var out = web.Blob();
+    final parts = <JSAny>[];
     await for (final piece in _pieces()) {
-      // The browser keeps what was encrypted, outside the JS heap, until
-      // the send ends; one piece is held here.
-      out = web.Blob(<JSAny>[out, piece.toJS].toJS);
+      // Collect encrypted pieces and assemble a single flat Blob rather than
+      // an O(N)-deep nested Blob chain.
+      parts.add(piece.toJS);
     }
     if (_closed) throw StateError('The read of the file was closed');
-    return out;
+    return web.Blob(parts.toJS);
   }
 
   @override

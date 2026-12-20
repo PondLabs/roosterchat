@@ -23,7 +23,6 @@ import 'package:rooster/utils/text_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:matrix/matrix.dart' as matrix;
 
-import 'package:html/parser.dart' as html_parser;
 import 'package:html_unescape/html_unescape.dart';
 
 class MatrixTimelineEventMessage extends MatrixTimelineEvent
@@ -245,12 +244,15 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
                 thumbnailHeight: event.thumbnailHeight != null
                     ? min(700, event.thumbnailHeight!.toInt())
                     : 700,
-                // I noticed on linux, decoding really high res images would cause a flicker, so we will limit it to 1440p
-                fullResHeight: PlatformUtils.isLinux
-                    ? (event.attachmentHeight != null
-                        ? min(1440, event.attachmentHeight!.toInt())
-                        : 1440)
-                    : null,
+                // Cap full-res decode height on all platforms so multi-megapixel
+                // phone photos do not allocate 48+ MB uncompressed GPU textures
+                // (1440p on Linux where huge textures flickered, 2160p elsewhere).
+                fullResHeight: () {
+              final maxH = PlatformUtils.isLinux ? 1440 : 2160;
+              return event.attachmentHeight != null
+                  ? min(maxH, event.attachmentHeight!.toInt())
+                  : maxH;
+            }(),
                 autoLoadFullRes: !event.hasThumbnail && !serverThumbnail,
                 matrixEvent: event),
             MxcFileProvider(mx, event.attachmentMxcUrl!, event: event),
@@ -271,6 +273,7 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
                       doFullres: false,
                       autoLoadFullRes: false,
                       doThumbnail: true,
+                      thumbnailHeight: 700,
                       matrixEvent: event)
                   : null,
               name: filename,
@@ -294,9 +297,17 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
     return null;
   }
 
+  static final HtmlUnescape _htmlUnescape = HtmlUnescape();
+  String? _cachedLinksSource;
+  List<Uri>? _cachedLinks;
+
   @override
   List<Uri>? getLinks({Timeline? timeline}) {
     var text = _getFormattedBody(timeline: timeline);
+    if (_cachedLinksSource == text) {
+      return _cachedLinks;
+    }
+    final source = text;
     var start = text.indexOf("<mx-reply>");
     var end = text.indexOf("</mx-reply>");
 
@@ -306,13 +317,15 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
 
     // The formatted body is HTML, where a link's "&" is "&amp;". Unescaped,
     // the link is the one the sender typed, the one the composer prefetched.
-    var foundLinks = TextUtils.findUrls(HtmlUnescape().convert(text));
+    var foundLinks = TextUtils.findUrls(_htmlUnescape.convert(text));
 
     foundLinks?.removeWhere((element) => element.authority == "matrix.to");
     if (foundLinks?.isEmpty == true) {
       foundLinks = null;
     }
 
+    _cachedLinksSource = source;
+    _cachedLinks = foundLinks;
     return foundLinks;
   }
 
@@ -343,8 +356,7 @@ class PlaintextMessageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var document = html_parser.parse(content);
-    bool big = shouldDoBigEmoji(document);
+    final big = TextUtils.isEmojiOnly(content);
 
     return Text.rich(TextSpan(
         style: TextStyle(fontSize: big ? 34 : null),

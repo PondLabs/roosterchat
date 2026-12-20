@@ -52,6 +52,18 @@ FFTProcessor::FFTProcessor(int fftSize, double smoothing_time_constant)
   real_data_ = std::make_unique<std::vector<float>>(fft_size_ / 2, 0.0f);
   imag_data_ = std::make_unique<std::vector<float>>(fft_size_ / 2, 0.0f);
   magnitude_buffer_ = std::make_unique<std::vector<float>>(fft_size_ / 2, 0.0f);
+  // ROOSTER: precompute Blackman window LUT and reusable FFT scratch buffer once.
+  window_.resize(fft_size_);
+  constexpr double alpha = 0.16;
+  constexpr double a0 = 0.5 * (1.0 - alpha);
+  constexpr double a1 = 0.5;
+  constexpr double a2 = 0.5 * alpha;
+  for (unsigned i = 0; i < fft_size_; ++i) {
+    double x = static_cast<double>(i) / static_cast<double>(fft_size_);
+    window_[i] = static_cast<float>(
+        a0 - a1 * cos(kTwoPiDouble * x) + a2 * cos(kTwoPiDouble * 2.0 * x));
+  }
+  temporary_buffer_.assign(fft_size_, 0.0f);
 }
 
 FFTProcessor::~FFTProcessor() {}
@@ -74,29 +86,26 @@ void FFTProcessor::GetFloatFrequencyData(std::vector<float> &destination_array,
 
 void FFTProcessor::WriteInput(const int16_t *input,
                               unsigned int frames_to_process) {
-  // The audio thread writes input data here.
-  std::vector<float> input_buffer(frames_to_process, 0.0f);
-  S16ToFloat(input, frames_to_process, input_buffer.data());
-
+  // ROOSTER: convert int16 PCM directly into the ring buffer without per-frame
+  // heap allocation or double memcpy.
+  if (frames_to_process == 0 || frames_to_process >= kInputBufferSize) {
+    return;
+  }
   unsigned int write_index = GetWriteIndex();
   if (write_index + frames_to_process >= kInputBufferSize) {
     write_index = 0;
   }
-  // Perform real-time analysis
   float *dest = input_buffer_->data() + write_index;
-  memcpy(dest, input_buffer.data(), frames_to_process * sizeof(*dest));
+  S16ToFloat(input, frames_to_process, dest);
   write_index += frames_to_process;
 
   SetWriteIndex(write_index);
 }
 
 void FFTProcessor::DoFFTAnalysis() {
-  // Perform the FFT analysis here
-  // This is a placeholder for the actual FFT analysis logic
-
-  std::vector<float> temporary_buffer(fft_size_, 0.0f);
+  // ROOSTER: reuse preallocated scratch buffer and Blackman window LUT.
   float *input_buffer = input_buffer_->data();
-  float *temp_p = temporary_buffer.data();
+  float *temp_p = temporary_buffer_.data();
 
   // Take the previous fftSize values from the input buffer and copy into the
   // temporary buffer.
@@ -111,8 +120,11 @@ void FFTProcessor::DoFFTAnalysis() {
            sizeof(*temp_p) * fft_size_);
   }
 
-  // Window the input samples.
-  ApplyWindow(temp_p, fft_size_);
+  // Window the input samples using the precomputed Blackman LUT.
+  const float *win = window_.data();
+  for (unsigned i = 0; i < fft_size_; ++i) {
+    temp_p[i] *= win[i];
+  }
 
   // Do the analysis.
   ComputeFFT(temp_p, fft_size_);
@@ -122,11 +134,12 @@ void FFTProcessor::DoFFTAnalysis() {
 
   // Normalize so than an input sine wave at 0dBfs registers as 0dBfs (undo FFT
   // scaling factor).
-  const double magnitude_scale = 1.0 / fft_size_;
+  const float magnitude_scale = 1.0f / static_cast<float>(fft_size_);
 
   // A value of 0 does no averaging with the previous result.  Larger values
   // produce slower, but smoother changes.
-  const double k = ClampTo(smoothing_time_constant_, 0.0, 1.0);
+  const float k = static_cast<float>(ClampTo(smoothing_time_constant_, 0.0, 1.0));
+  const float one_minus_k = 1.0f - k;
 
   // Convert the analysis data from complex to magnitude and average with the
   // previous result.
@@ -136,10 +149,11 @@ void FFTProcessor::DoFFTAnalysis() {
   const float *real_p_data = real_data_->data();
   const float *imag_p_data = imag_data_->data();
   for (size_t i = 0; i < n; ++i) {
-    std::complex<double> c(real_p_data[i], imag_p_data[i]);
-    double scalar_magnitude = abs(c) * magnitude_scale;
-    destination[i] = EnsureFinite(
-        static_cast<float>(k * destination[i] + (1 - k) * scalar_magnitude), 0);
+    float re = real_p_data[i];
+    float im = imag_p_data[i];
+    float scalar_magnitude = std::sqrt(re * re + im * im) * magnitude_scale;
+    destination[i] =
+        EnsureFinite(k * destination[i] + one_minus_k * scalar_magnitude, 0.0f);
   }
 }
 

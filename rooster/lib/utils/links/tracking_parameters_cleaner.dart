@@ -85,43 +85,57 @@ class UrlParameterRule {
     );
   }
 
+  late final RegExp _urlRegExp = RegExp(urlPattern);
+  late final List<RegExp>? _exceptionRegExps =
+      exceptions?.map(RegExp.new).toList(growable: false);
+  late final List<RegExp>? _rawRuleRegExps =
+      rawRules?.map(RegExp.new).toList(growable: false);
+  late final List<RegExp>? _ruleRegExps =
+      rules?.map((r) => RegExp("^$r\$")).toList(growable: false);
+
   Uri? process(Uri uri) {
     var str = uri.toString();
-    var pattern = RegExp(urlPattern);
-    if (!pattern.hasMatch(str)) {
+    if (!_urlRegExp.hasMatch(str)) {
       return uri;
     }
 
-    if (exceptions != null) {
-      for (var exception in exceptions!) {
-        var exceptionpattern = RegExp(exception);
-        if (exceptionpattern.hasMatch(str)) {
-          print("[$label] Skipping ${uri} due to exception: $exception");
+    final exceptionRegExps = _exceptionRegExps;
+    if (exceptionRegExps != null) {
+      for (var i = 0; i < exceptionRegExps.length; i++) {
+        if (exceptionRegExps[i].hasMatch(str)) {
+          print("[$label] Skipping ${uri} due to exception: ${exceptions![i]}");
           return uri;
         }
       }
     }
 
-    if (rawRules != null) {
-      for (var ruleStr in rawRules!) {
-        var rule = RegExp(ruleStr);
-        str = str.replaceAll(rule, "");
+    final rawRuleRegExps = _rawRuleRegExps;
+    var modifiedRaw = false;
+    if (rawRuleRegExps != null) {
+      for (var rule in rawRuleRegExps) {
+        final next = str.replaceAll(rule, "");
+        if (!identical(next, str)) {
+          str = next;
+          modifiedRaw = true;
+        }
       }
     }
 
-    var result = Uri.parse(str);
+    var result = modifiedRaw ? Uri.parse(str) : uri;
 
-    if (rules != null) {
-      for (var rule in rules!) {
-        var regex = RegExp("^$rule\$");
-
-        Map<String, String> params = Map.from(result.queryParameters);
-        for (var param in params.keys.toList()) {
+    final ruleRegExps = _ruleRegExps;
+    if (ruleRegExps != null && result.queryParameters.isNotEmpty) {
+      Map<String, String>? params;
+      for (var param in result.queryParameters.keys) {
+        for (var regex in ruleRegExps) {
           if (regex.hasMatch(param)) {
+            params ??= Map<String, String>.from(result.queryParameters);
             params.remove(param);
+            break;
           }
         }
-
+      }
+      if (params != null) {
         result = result.replace(queryParameters: params);
       }
     }

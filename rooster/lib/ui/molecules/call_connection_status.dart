@@ -64,15 +64,42 @@ class CallConnectionStatus extends StatefulWidget {
 class _CallConnectionStatusState extends State<CallConnectionStatus> {
   late final StreamSubscription _sub;
 
-  /// The quality has no event of its own: read again every second.
+  /// The quality has no event of its own: read again every second, rebuilding
+  /// only when the displayed status or quality actually changes.
   late final Timer _timer;
+  late VoipState _lastState;
+  late bool _lastReconnecting;
+  late CallConnectionQuality _lastQuality;
 
   @override
   void initState() {
     super.initState();
-    _sub = widget.session.onStateChanged.listen((_) => setState(() {}));
-    _timer = Timer.periodic(
-        const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    _lastState = widget.session.state;
+    _lastReconnecting = widget.connection.reconnecting;
+    _lastQuality = widget.connection.connectionQuality;
+    _sub = widget.session.onStateChanged.listen((_) {
+      if (!mounted) return;
+      _syncIfChanged();
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      _syncIfChanged();
+    });
+  }
+
+  void _syncIfChanged() {
+    final nextState = widget.session.state;
+    final nextReconnecting = widget.connection.reconnecting;
+    final nextQuality = widget.connection.connectionQuality;
+    if (nextState != _lastState ||
+        nextReconnecting != _lastReconnecting ||
+        nextQuality != _lastQuality) {
+      setState(() {
+        _lastState = nextState;
+        _lastReconnecting = nextReconnecting;
+        _lastQuality = nextQuality;
+      });
+    }
   }
 
   @override

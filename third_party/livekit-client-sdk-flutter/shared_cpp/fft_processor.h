@@ -66,6 +66,10 @@ private:
   std::unique_ptr<std::vector<float>> real_data_;
   std::unique_ptr<std::vector<float>> imag_data_;
   std::unique_ptr<std::vector<float>> magnitude_buffer_;
+  // ROOSTER: precomputed Blackman window and scratch buffer to avoid 4096 cos()
+  // calls and heap allocations on every audio frame.
+  std::vector<float> window_;
+  std::vector<float> temporary_buffer_;
   std::unique_ptr<FFTSetup> setup_;
   // Time at which the FFT was last computed.
   double last_analysis_time_ = -1;

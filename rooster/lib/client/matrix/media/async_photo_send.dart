@@ -560,11 +560,14 @@ class AsyncPhotoSend extends ChangeNotifier {
 
 /// [clear] encrypted for an upload, as the Matrix spec has attachments
 /// encrypted: a new key and iv ([FileCipher.random]), and the SHA-256 of
-/// what goes up. A copy: [clear] stays as it is. In pieces, with a pause
-/// between them, so a large photo never holds the UI thread long (the web
-/// has no isolate for it).
+/// what goes up. A copy: [clear] stays as it is. Runs in a background isolate
+/// on native for large photos so UI frames stay smooth; on web (no isolates)
+/// yields between 256 KB pieces.
 Future<matrix.EncryptedFile> encryptPhotoPart(Uint8List clear) async {
   const piece = 256 * 1024;
+  if (!kIsWeb && clear.length >= piece) {
+    return compute(_encryptPhotoPartSync, clear);
+  }
   final cipher = FileCipher.random();
   final data = Uint8List.fromList(clear);
   for (var at = 0; at < data.length; at += piece) {
@@ -572,6 +575,18 @@ Future<matrix.EncryptedFile> encryptPhotoPart(Uint8List clear) async {
     cipher.encrypt(
         Uint8List.sublistView(data, at, math.min(at + piece, data.length)));
   }
+  return matrix.EncryptedFile(
+    data: data,
+    k: cipher.keyText,
+    iv: cipher.ivText,
+    sha256: FileCipher.unpadded(base64.encode(cipher.finish())),
+  );
+}
+
+matrix.EncryptedFile _encryptPhotoPartSync(Uint8List clear) {
+  final cipher = FileCipher.random();
+  final data = Uint8List.fromList(clear);
+  cipher.encrypt(data);
   return matrix.EncryptedFile(
     data: data,
     k: cipher.keyText,

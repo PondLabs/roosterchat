@@ -489,45 +489,62 @@ class MessageInputState extends State<MessageInput> {
     widget.onTextUpdated?.call(controller.text);
     var range = getAutofillTextRange();
 
-    setState(() {
-      senderOverride = widget.findOverrideClient?.call(controller.text);
-    });
+    final nextOverride = widget.findOverrideClient?.call(controller.text);
+    final overrideChanged = nextOverride != senderOverride;
 
     if (range.$1 == -1 || range.$2 == -1) {
+      if (overrideChanged) {
+        setState(() {
+          senderOverride = nextOverride;
+        });
+      }
       return;
     }
 
     var text = value.substring(range.$1, range.$2);
 
-    if (text == "") {
-      setState(() {
-        autoFillResults = null;
-        autoFillSelection = null;
-        autoFillRange = null;
-      });
+    // Only trigger autofill for known prefixes (/, #, @, :). Normal words
+    // should not invoke fuzzy search or keep an empty ShaderMask mounted.
+    final isAutofillTrigger = text.isNotEmpty &&
+        switch (text.codeUnitAt(0)) {
+          0x2F || 0x23 || 0x40 || 0x3A => true, // '/', '#', '@', ':'
+          _ => false,
+        };
+
+    if (!isAutofillTrigger) {
+      lastSearchText = null;
+      if (overrideChanged ||
+          autoFillResults != null ||
+          autoFillSelection != null ||
+          autoFillRange != null) {
+        setState(() {
+          senderOverride = nextOverride;
+          autoFillResults = null;
+          autoFillSelection = null;
+          autoFillRange = null;
+        });
+      }
+      return;
     }
 
     if (text == lastSearchText) {
+      if (overrideChanged) {
+        setState(() {
+          senderOverride = nextOverride;
+        });
+      }
       return;
     }
 
-    if (text.isEmpty) {
-      setState(() {
-        autoFillResults = [];
-        autoFillSelection = null;
-        updateAutofillScroll();
-      });
-
-      return;
-    }
-
+    lastSearchText = text;
     if (text.startsWith('@')) loadAllMentionCandidates();
 
     var result = widget.processAutofill?.call(text);
     autoFillRange = range;
 
     setState(() {
-      autoFillResults = result;
+      senderOverride = nextOverride;
+      autoFillResults = (result == null || result.isEmpty) ? null : result;
 
       if (MediaQuery.sizeOf(context).desktop && result?.isNotEmpty == true) {
         autoFillSelection = 0;
@@ -808,7 +825,10 @@ class MessageInputState extends State<MessageInput> {
   void watchInputStart() {
     final empty = controller.text.isEmpty;
     if (composerEmpty && !empty) widget.onInputStarted?.call();
-    composerEmpty = empty;
+    if (empty != composerEmpty) {
+      composerEmpty = empty;
+      if (mounted) setState(() {});
+    }
   }
 
   void controllerListener() {
@@ -866,8 +886,11 @@ class MessageInputState extends State<MessageInput> {
     if (len == 0) {
       extentOffset = baseOffset;
     }
-    controller.selection =
-        TextSelection(baseOffset: baseOffset, extentOffset: extentOffset);
+    if (baseOffset != controller.selection.baseOffset ||
+        extentOffset != controller.selection.extentOffset) {
+      controller.selection =
+          TextSelection(baseOffset: baseOffset, extentOffset: extentOffset);
+    }
 
     prevSelection = controller.selection;
   }
@@ -1558,15 +1581,17 @@ class MessageInputState extends State<MessageInput> {
               textFocus.requestFocus();
             }
           },
-          content: ClipRRect(
-            borderRadius: BorderRadiusGeometry.circular(8),
-            child: Material(
-              child: Container(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                child: SizedBox(
-                  height: 500,
-                  width: 500,
-                  child: buildEmojiPicker(skipIfNeverOpened: false),
+          content: Builder(
+            builder: (context) => ClipRRect(
+              borderRadius: BorderRadiusGeometry.circular(8),
+              child: Material(
+                child: Container(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  child: SizedBox(
+                    height: 500,
+                    width: 500,
+                    child: buildEmojiPicker(skipIfNeverOpened: false),
+                  ),
                 ),
               ),
             ),
@@ -1604,15 +1629,17 @@ class MessageInputState extends State<MessageInput> {
           textFocus.requestFocus();
         }
       },
-      content: ClipRRect(
-        borderRadius: BorderRadiusGeometry.circular(8),
-        child: Material(
-          child: Container(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: SizedBox(
-              height: 500,
-              width: 450,
-              child: buildGifPicker(),
+      content: Builder(
+        builder: (context) => ClipRRect(
+          borderRadius: BorderRadiusGeometry.circular(8),
+          child: Material(
+            child: Container(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: SizedBox(
+                height: 500,
+                width: 450,
+                child: buildGifPicker(),
+              ),
             ),
           ),
         ),
@@ -1757,10 +1784,14 @@ class MessageInputState extends State<MessageInput> {
   }
 
   double get emotePickerHeight =>
-      (MediaQuery.of(context).size.height / (BuildConfig.MOBILE ? 2.5 : 3)) /
+      (MediaQuery.sizeOf(context).height / (BuildConfig.MOBILE ? 2.5 : 3)) /
       preferences.appScale.value;
 
   Widget buildEmojiPicker({bool skipIfNeverOpened = true}) {
+    if (!hasEmotePickerOpened && skipIfNeverOpened) {
+      return const SizedBox.shrink();
+    }
+
     var recent = widget.client
         .getComponent<RecentEmoticonComponent>()
         ?.getRecentTypedEmoticon(widget.room);
@@ -1778,33 +1809,31 @@ class MessageInputState extends State<MessageInput> {
               usage: EmoticonUsage.all));
     }
 
-    return (!hasEmotePickerOpened && skipIfNeverOpened)
-        ? Container()
-        : EmoticonPicker(
-            emoji: availableEmoji,
-            emojiSearchFocus: emojiSearchFocus,
-            stickerSearchFocus: stickerSearchFocus,
-            gifSearchFocus: gifSearchFocus,
-            searchDelegate: (search) => AutofillUtils.searchEmoticon(search,
-                    client: widget.client, room: widget.room, limit: 50)
-                .whereType<AutofillSearchResultEmoticon>()
-                .toList(),
-            stickers: widget.availibleStickers ?? [],
-            onEmojiPressed: insertEmoticon,
-            packListAxis: BuildConfig.DESKTOP ? Axis.vertical : Axis.horizontal,
-            allowGifSearch:
-                widget.showGifSearch && preferences.tenorGifSearchEnabled.value,
-            gifComponent: widget.gifComponent,
-            onStickerPressed: (emoticon) {
-              widget.sendSticker?.call(emoticon);
-              setState(() {
-                clearKeyboardOverride(debounce: false);
-              });
-            },
-            onFavoritePicked: (gif) async => sendGifInBackground(
-                () => widget.sendFavoriteGif?.call(gif), closeEmotePicker),
-            onGifPressed: (gif) async => sendGifInBackground(
-                () => widget.sendGif?.call(gif), closeEmotePicker));
+    return EmoticonPicker(
+        emoji: availableEmoji,
+        emojiSearchFocus: emojiSearchFocus,
+        stickerSearchFocus: stickerSearchFocus,
+        gifSearchFocus: gifSearchFocus,
+        searchDelegate: (search) => AutofillUtils.searchEmoticon(search,
+                client: widget.client, room: widget.room, limit: 50)
+            .whereType<AutofillSearchResultEmoticon>()
+            .toList(),
+        stickers: widget.availibleStickers ?? [],
+        onEmojiPressed: insertEmoticon,
+        packListAxis: BuildConfig.DESKTOP ? Axis.vertical : Axis.horizontal,
+        allowGifSearch:
+            widget.showGifSearch && preferences.tenorGifSearchEnabled.value,
+        gifComponent: widget.gifComponent,
+        onStickerPressed: (emoticon) {
+          widget.sendSticker?.call(emoticon);
+          setState(() {
+            clearKeyboardOverride(debounce: false);
+          });
+        },
+        onFavoritePicked: (gif) async => sendGifInBackground(
+            () => widget.sendFavoriteGif?.call(gif), closeEmotePicker),
+        onGifPressed: (gif) async => sendGifInBackground(
+            () => widget.sendGif?.call(gif), closeEmotePicker));
   }
 
   void closeEmotePicker() {

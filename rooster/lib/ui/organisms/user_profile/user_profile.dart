@@ -169,7 +169,10 @@ class _UserProfileState extends State<UserProfile> {
     if (avatar case MatrixMxcImage mxc) {
       // create a new image instance so we can load fullres without it loading everywhere
       avatar = MatrixMxcImage(mxc.identifier, mxc.client,
-          doThumbnail: false, doFullres: true, autoLoadFullRes: true);
+          doThumbnail: false,
+          doFullres: true,
+          fullResHeight: 512,
+          autoLoadFullRes: true);
     }
 
     var badges = <ProfileBadge>[];

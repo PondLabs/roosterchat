@@ -90,14 +90,27 @@ class LiveVoiceChannels implements LiveVoiceChannelsSource {
     }
     _subs = [
       clientManager.rooms.onAdd.listen((room) {
+        _invalidateIndex();
         _watch(room);
         _changed();
       }),
-      clientManager.rooms.onRemove.listen(_forget),
+      clientManager.rooms.onRemove.listen((room) {
+        _invalidateIndex();
+        _forget(room);
+      }),
       // A room's space can arrive after the room, and the list names it.
-      clientManager.onSpaceAdded.listen((_) => _changed()),
-      clientManager.onSpaceRemoved.listen((_) => _changed()),
-      clientManager.onSpaceChildUpdated.stream.listen((_) => _changed()),
+      clientManager.onSpaceAdded.listen((_) {
+        _invalidateIndex();
+        _changed();
+      }),
+      clientManager.onSpaceRemoved.listen((_) {
+        _invalidateIndex();
+        _changed();
+      }),
+      clientManager.onSpaceChildUpdated.stream.listen((_) {
+        _invalidateIndex();
+        _changed();
+      }),
     ];
     _channels = _sorted();
   }
@@ -111,9 +124,16 @@ class LiveVoiceChannels implements LiveVoiceChannelsSource {
   final StreamController<void> _onChanged = StreamController.broadcast();
 
   List<LiveVoiceChannel> _channels = const [];
+  List<Room>? _cachedVoiceChannels;
+  final Map<(Client, String), Space?> _roomToSpaceCache = {};
   bool _notifyScheduled = false;
   bool _dirty = false;
   bool _disposed = false;
+
+  void _invalidateIndex() {
+    _cachedVoiceChannels = null;
+    _roomToSpaceCache.clear();
+  }
 
   @override
   List<LiveVoiceChannel> get channels => _channels;
@@ -123,32 +143,52 @@ class LiveVoiceChannels implements LiveVoiceChannelsSource {
 
   @override
   List<Room> get voiceChannels {
+    final cached = _cachedVoiceChannels;
+    if (cached != null) return cached;
     final rooms = clientManager.rooms
         .where((room) => room.roomType == RoomType.voipRoom)
         .toList();
-    final spaces = {for (final room in rooms) room: spaceOf(room)};
+    final spaceByRoom = {for (final room in rooms) room: spaceOf(room)};
+    final lowerRoomName = {
+      for (final room in rooms) room: room.displayName.toLowerCase(),
+    };
+    final lowerSpaceName = <Space, String>{};
     int compare(Room a, Room b) {
-      final spaceA = spaces[a];
-      final spaceB = spaces[b];
+      final spaceA = spaceByRoom[a];
+      final spaceB = spaceByRoom[b];
       if ((spaceA == null) != (spaceB == null)) return spaceA == null ? 1 : -1;
       if (spaceA != null && spaceB != null && spaceA != spaceB) {
-        final bySpace = spaceA.displayName
-            .toLowerCase()
-            .compareTo(spaceB.displayName.toLowerCase());
+        final nameA = lowerSpaceName.putIfAbsent(
+            spaceA, () => spaceA.displayName.toLowerCase());
+        final nameB = lowerSpaceName.putIfAbsent(
+            spaceB, () => spaceB.displayName.toLowerCase());
+        final bySpace = nameA.compareTo(nameB);
         if (bySpace != 0) return bySpace;
         return spaceA.identifier.compareTo(spaceB.identifier);
       }
-      final byName =
-          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+      final byName = lowerRoomName[a]!.compareTo(lowerRoomName[b]!);
       return byName != 0 ? byName : a.identifier.compareTo(b.identifier);
     }
 
-    return rooms..sort(compare);
+    rooms.sort(compare);
+    return _cachedVoiceChannels = rooms;
   }
 
   @override
-  Space? spaceOf(Room room) => clientManager.spaces.firstWhereOrNull((space) =>
-      space.client == room.client && space.containsRoom(room.identifier));
+  Space? spaceOf(Room room) {
+    final key = (room.client, room.identifier);
+    if (_roomToSpaceCache.containsKey(key)) {
+      return _roomToSpaceCache[key];
+    }
+    Space? found;
+    for (final space in clientManager.spaces) {
+      if (space.client == room.client && space.containsRoom(room.identifier)) {
+        found = space;
+        break;
+      }
+    }
+    return _roomToSpaceCache[key] = found;
+  }
 
   void _watch(Room room) {
     final activities = room.getComponent<ActivitiesComponent>();

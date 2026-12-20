@@ -235,8 +235,13 @@ function processBlock(port, msg) {
   if (blocks % REPORT_EVERY_BLOCKS === 0) postReport();
 }
 
+async function instantiateWasm(wasm) {
+  const result = await WebAssembly.instantiate(wasm, {});
+  return result instanceof WebAssembly.Instance ? result : result.instance;
+}
+
 async function init(msg) {
-  const { instance } = await WebAssembly.instantiate(msg.wasm, {});
+  const instance = await instantiateWasm(msg.wasm);
   const exports = instance.exports;
   const why = incompatible(exports);
   if (why) throw new Error(why);
@@ -262,8 +267,8 @@ self.onmessage = (e) => {
   if (msg.type === "init") {
     init(msg).catch((err) => fail((err && err.message) || err));
   } else if (msg.type === "probe") {
-    WebAssembly.instantiate(msg.wasm, {})
-      .then(({ instance }) => {
+    instantiateWasm(msg.wasm)
+      .then((instance) => {
         const why = incompatible(instance.exports);
         self.postMessage({ type: "probe", ok: !why, reason: why || "" });
       })

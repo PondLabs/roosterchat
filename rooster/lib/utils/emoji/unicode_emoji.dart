@@ -151,12 +151,13 @@ class UnicodeEmoticonPack implements EmoticonPack {
       _emoji!.addAll(emoji);
     }
 
+    final byShortcode = <String, Emoticon>{};
     for (var emoji in _emoji!) {
-      _emojiByShortcode = <String, Emoticon>{};
       if (emoji.shortcode != null) {
-        _emojiByShortcode![emoji.shortcode!] = emoji;
+        byShortcode[emoji.shortcode!] = emoji;
       }
     }
+    _emojiByShortcode = byShortcode;
   }
 
   @override

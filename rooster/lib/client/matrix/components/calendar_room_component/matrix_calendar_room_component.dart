@@ -69,10 +69,9 @@ class MatrixCalendarRoomComponent
   }
 
   MatrixCalendarRoomComponent(this.client, this.room) {
-    var api =
-        PrivelidgedMatrixWidgetRunner(client.matrixClient, room.matrixRoom);
-
     if (isCalendarRoom) {
+      var api =
+          PrivelidgedMatrixWidgetRunner(client.matrixClient, room.matrixRoom);
       _calendar = MatrixCalendar(api, config: CustomMatrixCalendarConfig(room));
       _calendar!.controller.addListener(() {
         controller.add(());
@@ -84,7 +83,10 @@ class MatrixCalendarRoomComponent
 
   @override
   void postLoginInit() {
-    if (!isHeadless) {
+    if (!isHeadless &&
+        (isCalendarRoom ||
+            hasCalendarWidget ||
+            syncedCalendars.value?.isNotEmpty == true)) {
       TimezoneUtils.instance.init().then((_) {
         _calendar?.widgetApi.start();
         CalendarSync.instance.startSyncing();
@@ -104,6 +106,7 @@ class MatrixCalendarRoomComponent
       return _calendar!;
     } else {
       if (isCalendarRoom || hasCalendarWidget) {
+        TimezoneUtils.instance.init();
         var api =
             PrivelidgedMatrixWidgetRunner(client.matrixClient, room.matrixRoom);
         _calendar =

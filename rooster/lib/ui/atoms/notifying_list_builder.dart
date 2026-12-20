@@ -30,27 +30,29 @@ class NotifyingListBuilder<T> extends StatefulWidget {
 }
 
 class _NotifyingListBuilderState<T> extends State<NotifyingListBuilder<T>> {
+  static const int _maxAnimatedDiffLength = 30;
   late List<StreamSubscription> subs;
-
   late List<T> items;
+  bool _updateScheduled = false;
 
   @override
   void initState() {
     subs = [
-      widget.list.onAdd.listen(onAdd),
-      widget.list.onItemUpdated.listen(onItemUpdated),
-      widget.list.onRemove.listen(onRemove),
       widget.list.onListUpdated.listen(onListUpdated),
     ];
 
-    items = widget.list;
-
-    if (widget.sortFunction != null) {
-      items = widget.list.toList();
-      items.sort(widget.sortFunction);
-    }
+    items = _snapshotList();
 
     super.initState();
+  }
+
+  List<T> _snapshotList() {
+    if (widget.sortFunction != null) {
+      final copy = widget.list.toList();
+      copy.sort(widget.sortFunction);
+      return copy;
+    }
+    return widget.list;
   }
 
   @override
@@ -62,7 +64,12 @@ class _NotifyingListBuilderState<T> extends State<NotifyingListBuilder<T>> {
 
   @override
   Widget build(BuildContext context) {
-    var result = widget.implicitlyAnimated
+    // ImplicitlyAnimatedList runs O(N*M) Wagner-Fischer DP synchronously on
+    // the UI thread, which stalls large room/DM lists. Fall back to plain
+    // ListView.builder past _maxAnimatedDiffLength.
+    final useAnimated =
+        widget.implicitlyAnimated && items.length <= _maxAnimatedDiffLength;
+    var result = useAnimated
         ? ImplicitlyAnimatedList(
             shrinkWrap: widget.shrinkWrap,
             itemData: items,
@@ -89,20 +96,15 @@ class _NotifyingListBuilderState<T> extends State<NotifyingListBuilder<T>> {
     return result;
   }
 
-  void onAdd(T event) {}
-
-  void onItemUpdated(T event) {}
-
-  void onRemove(T event) {}
-
   void onListUpdated(event) {
-    setState(() {
-      items = widget.list;
-
-      if (widget.sortFunction != null) {
-        items = widget.list.toList();
-        items.sort(widget.sortFunction);
-      }
+    if (_updateScheduled) return;
+    _updateScheduled = true;
+    scheduleMicrotask(() {
+      _updateScheduled = false;
+      if (!mounted) return;
+      setState(() {
+        items = _snapshotList();
+      });
     });
   }
 }

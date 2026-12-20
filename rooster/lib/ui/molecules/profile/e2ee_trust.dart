@@ -141,19 +141,28 @@ abstract final class E2eeTrustResolver {
       {VerifiedIdentities? identities}) {
     if (!room.encrypted) return null;
     final me = room.client.userID;
-    final others = room.getParticipants(
-        [matrix.Membership.join, matrix.Membership.invite]).where(
-      (u) => u.id != me,
-    );
-    if (others.isEmpty) return E2eeTrust.unverified;
-    final trust = combine(
-        others.map((u) => forUser(room.client, u.id, identities: identities)));
+    final members = room.states[matrix.EventTypes.RoomMember];
+    if (members == null || members.isEmpty) return E2eeTrust.unverified;
+
+    E2eeTrust? result;
+    for (final state in members.values) {
+      final userId = state.stateKey;
+      if (userId == null || userId == me) continue;
+      final membership = state.content['membership'];
+      if (membership != 'join' && membership != 'invite') continue;
+      final t = forUser(room.client, userId, identities: identities);
+      if (t == E2eeTrust.identityChanged) return E2eeTrust.identityChanged;
+      if (result == null || t == E2eeTrust.unverified) {
+        result = t;
+      }
+    }
+    if (result == null) return E2eeTrust.unverified;
     // Members not loaded yet (lazy loading) get the keys too: the room is
     // only verified once every one of them is known.
-    if (trust == E2eeTrust.verified && !room.participantListComplete) {
+    if (result == E2eeTrust.verified && !room.participantListComplete) {
       return E2eeTrust.unverified;
     }
-    return trust;
+    return result;
   }
 }
 
@@ -177,6 +186,8 @@ class E2eeTrustBuilder extends StatefulWidget {
 
 class _E2eeTrustBuilderState extends State<E2eeTrustBuilder> {
   VerifiedIdentities? identities;
+  E2eeTrust? _cachedTrust;
+  bool _hasComputed = false;
   StreamSubscription? sub;
 
   @override
@@ -188,7 +199,13 @@ class _E2eeTrustBuilderState extends State<E2eeTrustBuilder> {
   @override
   void didUpdateWidget(E2eeTrustBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.client != widget.client) listen();
+    if (oldWidget.client != widget.client) {
+      _hasComputed = false;
+      listen();
+    } else if (oldWidget.compute != widget.compute) {
+      _cachedTrust = widget.compute(identities);
+      _hasComputed = true;
+    }
   }
 
   void listen() {
@@ -207,13 +224,24 @@ class _E2eeTrustBuilderState extends State<E2eeTrustBuilder> {
     if (identities == null) {
       VerifiedIdentities.of(own).then((value) {
         if (!mounted || widget.client != client) return;
-        setState(() => identities = value..addListener(refresh));
+        setState(() {
+          identities = value..addListener(refresh);
+          _cachedTrust = widget.compute(identities);
+          _hasComputed = true;
+        });
       });
     }
   }
 
   void refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final next = widget.compute(identities);
+    if (!_hasComputed || next != _cachedTrust) {
+      setState(() {
+        _cachedTrust = next;
+        _hasComputed = true;
+      });
+    }
   }
 
   @override
@@ -224,8 +252,13 @@ class _E2eeTrustBuilderState extends State<E2eeTrustBuilder> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.builder(context, widget.compute(identities), identities);
+  Widget build(BuildContext context) {
+    if (!_hasComputed) {
+      _cachedTrust = widget.compute(identities);
+      _hasComputed = true;
+    }
+    return widget.builder(context, _cachedTrust, identities);
+  }
 }
 
 /// [userId]'s shield, kept up to date.

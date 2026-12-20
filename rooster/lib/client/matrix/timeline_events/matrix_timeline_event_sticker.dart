@@ -22,6 +22,8 @@ class MatrixTimelineEventSticker extends MatrixTimelineEvent
     stickerImage = MatrixMxcImage(Uri.parse(uri!), client.getMatrixClient(),
         doThumbnail: event.hasThumbnail &&
             event.thumbnailMxcUrl != event.attachmentMxcUrl,
+        thumbnailHeight: 320,
+        fullResHeight: 512,
         matrixEvent: event);
 
     stickerName = event.body;

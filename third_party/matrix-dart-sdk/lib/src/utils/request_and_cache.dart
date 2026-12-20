@@ -11,27 +11,61 @@ extension RequestAndCache on Client {
   }) async {
     if (cacheLifetime == Duration.zero || !isLogged()) return requestFunc();
 
-    final cachedResponse = await database.getCustomCacheObject(cacheKey);
-    if (cachedResponse != null &&
-        cachedResponse.savedAt.add(cacheLifetime).isAfter(DateTime.now())) {
-      return fromJson(cachedResponse.content);
+    // ROOSTER: fast in-memory cache + in-flight deduplication before hitting
+    // the database isolate or the network.
+    final now = DateTime.now();
+    final memHit = memoryRequestCache[cacheKey];
+    if (memHit != null && memHit.expiresAt.isAfter(now) && memHit.value is T) {
+      return memHit.value as T;
     }
 
-    try {
-      final content = await requestFunc();
-      await database.cacheCustomObject(cacheKey, toJson(content));
-      return content;
-    } catch (error, stackTrace) {
-      Logs().w(
-        'Unable to update cache for $cacheKey',
-        error,
-        stackTrace,
-      );
+    final inFlight = inFlightRequestCache[cacheKey];
+    if (inFlight != null) {
+      final result = await inFlight;
+      if (result is T) return result;
+    }
 
-      if (!throwOnUpdateFailure && cachedResponse != null) {
-        return fromJson(cachedResponse.content);
+    final future = () async {
+      final cachedResponse = await database.getCustomCacheObject(cacheKey);
+      if (cachedResponse != null) {
+        final expiresAt = cachedResponse.savedAt.add(cacheLifetime);
+        if (expiresAt.isAfter(DateTime.now())) {
+          final parsed = fromJson(cachedResponse.content);
+          memoryRequestCache[cacheKey] = (value: parsed, expiresAt: expiresAt);
+          return parsed;
+        }
       }
-      rethrow;
+
+      try {
+        final content = await requestFunc();
+        final savedAt = DateTime.now();
+        await database.cacheCustomObject(cacheKey, toJson(content));
+        memoryRequestCache[cacheKey] = (
+          value: content,
+          expiresAt: savedAt.add(cacheLifetime),
+        );
+        return content;
+      } catch (error, stackTrace) {
+        Logs().w(
+          'Unable to update cache for $cacheKey',
+          error,
+          stackTrace,
+        );
+
+        if (!throwOnUpdateFailure && cachedResponse != null) {
+          return fromJson(cachedResponse.content);
+        }
+        rethrow;
+      }
+    }();
+
+    inFlightRequestCache[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(inFlightRequestCache[cacheKey], future)) {
+        inFlightRequestCache.remove(cacheKey);
+      }
     }
   }
 }

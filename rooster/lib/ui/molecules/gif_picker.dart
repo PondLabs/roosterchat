@@ -269,26 +269,20 @@ class _GifPickerState extends State<GifPicker> {
       child: TextFieldTapRegion(
           child: Stack(children: [
         buildContent(context),
-        IgnorePointer(
-          ignoring: !sending,
-          child: AnimatedOpacity(
-            opacity: sending ? 1 : 0,
-            duration: const Duration(milliseconds: 100),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(
-                  sigmaX: 2, sigmaY: 2, tileMode: TileMode.repeated),
-              child: Container(
-                color: Colors.black.withAlpha(100),
-                child: const Center(
-                    child: SizedBox(
-                  width: 50,
-                  height: 50,
-                  child: CircularProgressIndicator(),
-                )),
-              ),
+        if (sending)
+          BackdropFilter(
+            filter: ImageFilter.blur(
+                sigmaX: 2, sigmaY: 2, tileMode: TileMode.repeated),
+            child: Container(
+              color: Colors.black.withAlpha(100),
+              child: const Center(
+                  child: SizedBox(
+                width: 50,
+                height: 50,
+                child: CircularProgressIndicator(),
+              )),
             ),
           ),
-        ),
       ])),
     );
   }

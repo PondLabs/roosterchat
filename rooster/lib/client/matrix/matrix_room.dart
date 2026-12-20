@@ -396,7 +396,9 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     _updateDisplayName();
     _components = ComponentRegistry.getMatrixRoomComponents(client, this);
 
-    _matrixRoom.postLoad();
+    // Do not eagerly call _matrixRoom.postLoad() for every joined room at
+    // startup: sidebar state is preloaded via importantStateEvents, and
+    // opening a room's timeline/settings calls postLoad() on demand.
 
     _lastStateEventTimestamp = DateTime.fromMillisecondsSinceEpoch(0);
     matrix.Event? latest = room.lastEvent;
@@ -456,34 +458,44 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     if (eventUpdate.roomID != identifier) {
       return;
     }
+    // Backwards history pagination never updates the room's latest event.
+    if (eventUpdate.type == matrix.EventUpdateType.history) {
+      return;
+    }
 
     if (eventUpdate.content["type"] == matrix.EventTypes.Message) {
-      var roomEvent =
-          await matrixRoom.getEventById(eventUpdate.content['event_id']);
+      final eventId = eventUpdate.content['event_id'];
+      // Avoid a database round-trip when the SDK already holds this event as
+      // the room's lastEvent in memory.
+      final last = matrixRoom.lastEvent;
+      final roomEvent = (last != null && last.eventId == eventId)
+          ? last
+          : await matrixRoom.getEventById(eventId);
 
       if (roomEvent == null) {
         return;
       }
 
       var event = convertEvent(roomEvent);
-      if (lastEvent == null) {
+      var changed = false;
+      if (lastEvent == null ||
+          event.originServerTs.isAfter(lastEvent!.originServerTs)) {
         lastEvent = event;
-        _notifyUpdate();
-      } else if (event.originServerTs.isAfter(lastEvent!.originServerTs)) {
-        lastEvent = event;
-        _notifyUpdate();
+        changed = true;
       }
 
       if (event is TimelineEventMessage ||
           event is TimelineEventSticker ||
           event is TimelineEventEmote) {
-        if (lastMessage == null) {
+        if (lastMessage == null ||
+            event.originServerTs.isAfter(lastMessage!.originServerTs)) {
           lastMessage = event;
-          _notifyUpdate();
-        } else if (event.originServerTs.isAfter(lastMessage!.originServerTs)) {
-          lastMessage = event;
-          _notifyUpdate();
+          changed = true;
         }
+      }
+
+      if (changed) {
+        _notifyUpdate();
       }
     }
   }
@@ -1173,10 +1185,15 @@ class MatrixRoom extends Room implements RoomSendPreparation {
   }
 
   void onRoomStateUpdated(({String roomId, StrippedStateEvent state}) event) {
-    _updateDisplayName();
-    if (event.state.type == "m.room.name" ||
-        event.state.type == "m.room.avatar" ||
-        event.state.type == "m.room.topic") {
+    final type = event.state.type;
+    if (type == "m.room.name" ||
+        type == "m.room.canonical_alias" ||
+        type == "m.room.member") {
+      _updateDisplayName();
+    }
+    if (type == "m.room.name" ||
+        type == "m.room.avatar" ||
+        type == "m.room.topic") {
       _notifyUpdate();
     }
   }

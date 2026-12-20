@@ -43,10 +43,18 @@ impl Ring {
         let w = self.write.load(Ordering::Relaxed);
         let r = self.read.load(Ordering::Acquire);
         let n = data.len().min(cap - w.wrapping_sub(r));
-        for (i, f) in data[..n].iter().enumerate() {
-            unsafe { *self.buf[w.wrapping_add(i) % cap].get() = *f };
+        if n > 0 {
+            let start = w % cap;
+            let first = n.min(cap - start);
+            let base = self.buf.as_ptr() as *mut Frame;
+            unsafe {
+                std::ptr::copy_nonoverlapping(data.as_ptr(), base.add(start), first);
+                if n > first {
+                    std::ptr::copy_nonoverlapping(data.as_ptr().add(first), base, n - first);
+                }
+            }
+            self.write.store(w.wrapping_add(n), Ordering::Release);
         }
-        self.write.store(w.wrapping_add(n), Ordering::Release);
         n
     }
 
@@ -56,10 +64,18 @@ impl Ring {
         let r = self.read.load(Ordering::Relaxed);
         let w = self.write.load(Ordering::Acquire);
         let n = out.len().min(w.wrapping_sub(r));
-        for (i, f) in out[..n].iter_mut().enumerate() {
-            *f = unsafe { *self.buf[r.wrapping_add(i) % cap].get() };
+        if n > 0 {
+            let start = r % cap;
+            let first = n.min(cap - start);
+            let base = self.buf.as_ptr() as *const Frame;
+            unsafe {
+                std::ptr::copy_nonoverlapping(base.add(start), out.as_mut_ptr(), first);
+                if n > first {
+                    std::ptr::copy_nonoverlapping(base, out.as_mut_ptr().add(first), n - first);
+                }
+            }
+            self.read.store(r.wrapping_add(n), Ordering::Release);
         }
-        self.read.store(r.wrapping_add(n), Ordering::Release);
         n
     }
 }

@@ -184,7 +184,11 @@ class WindowsBrowserRuntime implements BrowserRuntime {
   Socket? _socket;
   StreamSubscription<Uint8List>? _socketSubscription;
   FramedCodec? _codec;
-  List<int> _readBuffer = [];
+  // Contiguous reusable byte buffer with read/write cursors to avoid O(N^2)
+  // Uint8List.fromList + sublist copies on every incoming TCP chunk.
+  Uint8List _readBuffer = Uint8List(4096);
+  int _readStart = 0;
+  int _readEnd = 0;
   Future<void> _writeTail = Future<void>.value();
   int _nextRequestId = 1;
   bool _disposed = false;
@@ -703,28 +707,68 @@ class WindowsBrowserRuntime implements BrowserRuntime {
     return write;
   }
 
+  void _appendReadBytes(Uint8List data) {
+    final len = data.length;
+    if (len == 0) return;
+    final unread = _readEnd - _readStart;
+    final needed = unread + len;
+    if (_readBuffer.length - _readEnd < len) {
+      if (_readBuffer.length >= needed) {
+        if (unread > 0 && _readStart > 0) {
+          _readBuffer.setRange(0, unread, _readBuffer, _readStart);
+        }
+        _readStart = 0;
+        _readEnd = unread;
+      } else {
+        var nextCap = _readBuffer.length;
+        while (nextCap < needed) {
+          nextCap *= 2;
+        }
+        final grown = Uint8List(nextCap);
+        if (unread > 0) {
+          grown.setRange(0, unread, _readBuffer, _readStart);
+        }
+        _readBuffer = grown;
+        _readStart = 0;
+        _readEnd = unread;
+      }
+    }
+    _readBuffer.setRange(_readEnd, _readEnd + len, data);
+    _readEnd += len;
+  }
+
+  void _resetReadBuffer() {
+    _readStart = 0;
+    _readEnd = 0;
+    if (_readBuffer.length > 65536) {
+      _readBuffer = Uint8List(4096);
+    }
+  }
+
   void _onSocketData(Uint8List data) {
     if (_disposed || _lost) return;
-    _readBuffer.addAll(data);
+    _appendReadBytes(data);
     final codec = _codec;
     if (codec == null) return;
-    while (_readBuffer.length >= 4) {
+    while (_readEnd - _readStart >= 4) {
       try {
-        final declared = ByteData.sublistView(
-          Uint8List.fromList(_readBuffer),
-        ).getUint32(0, Endian.big);
+        final unread = _readEnd - _readStart;
+        final view = Uint8List.sublistView(_readBuffer, _readStart, _readEnd);
+        final declared = ByteData.sublistView(view).getUint32(0, Endian.big);
         if (declared > maxFrameBytes ||
-            (_readBuffer.length < declared + 4 &&
-                _readBuffer.length > maxFrameBytes + 4)) {
+            (unread < declared + 4 && unread > maxFrameBytes + 4)) {
           _handleRuntimeLost(
             'CEF host sent an oversized frame',
             failureClass: FailureClass.hostProtocolViolation,
           );
           return;
         }
-        final decoded = codec.decodeNext(Uint8List.fromList(_readBuffer));
+        final decoded = codec.decodeNext(view);
         if (decoded == null) return;
-        _readBuffer = _readBuffer.sublist(decoded.consumedBytes);
+        _readStart += decoded.consumedBytes;
+        if (_readStart == _readEnd) {
+          _resetReadBuffer();
+        }
         _onWireMessage(decoded.message);
       } on Object catch (error) {
         _handleRuntimeLost(
@@ -990,7 +1034,7 @@ class WindowsBrowserRuntime implements BrowserRuntime {
     socket?.destroy();
     _startup = null;
     _codec = null;
-    _readBuffer = [];
+    _resetReadBuffer();
     _restoreLogicalSurfaces.clear();
     _restoredSurfaces.clear();
     _cancelledRestoreRequests.clear();

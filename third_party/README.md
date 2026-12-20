@@ -16,6 +16,7 @@ back to their origin; we change them here.
 | `flutter_angle` | https://github.com/gabriel-s-flores/flutter_angle (branch `fix/flutter-3-41-linux`, path `flutter_angle`, MIT), the 0.4.2 package with its Linux plugin built against Flutter 3.41 | `4fc2937a26e76e9e60b8835f684ffba2f03148a7` (2026-11) + a Linux GL surface Flutter can see |
 | `three_js_angle_renderer` | https://pub.dev/packages/three_js_angle_renderer (MIT) | `0.0.1` (2026-11) + the tone-mapping program check |
 | `matrix-dart-sdk` | https://github.com/commetchat/matrix-dart-sdk (branch `upstream-v6.1.1`, AGPL-3.0) | `58e0bd24c6a2d74d727dc92a24dc076144fae43b` (2026-03-09), complete and unchanged |
+| `matrix-dart-sdk-drift-db` | https://github.com/commetchat/matrix-dart-sdk-drift-db (AGPL-3.0) | `95f8198557b73000d72642875a6d1c429b816c0b` + SQLite indexes, O(N) joins, direct SQL UPDATEs, and transaction-scoped fragment coalescing |
 
 `example/`, `test/`, `testfiles/`, `.github/` and git metadata were dropped
 from the copies, except in `matrix-dart-sdk`, which keeps everything but
@@ -55,6 +56,9 @@ draw of every frame, and `getParameters` gave render targets (the shadow
 map) the renderer's tone mapping where three.js gives none, so the depth
 materials did the same. Both are fixed and marked `// ROOSTER:` in
 `lib/renderers/renderer.dart` and `lib/angle/angle_programs.dart`.
+`AngleRenderList.getNextRenderItem` (`lib/angle/angle_render_list.dart`) also
+reuses pooled `RenderItem` entries in place instead of allocating a new
+`RenderItem` on every draw call every frame.
 
 Uploading uniforms was the largest share of the UI thread's time in a
 Sunny Side Putt frame (about a quarter of the samples in a CPU profile):
@@ -142,6 +146,14 @@ connect is done (the attempt started, the WebSocket open, the join answered,
 the primary peer connection connected), for the `voice_join` timings in
 `docs/speed-log.md`. It only reports: the order, the timeouts and what the
 SDK does are unchanged.
+Audio visualizer performance (`// ROOSTER:` in `shared_cpp/fft_processor.*`,
+`shared_cpp/audio_visualizer.*`, `windows/livekit_plugin.cpp`,
+`linux/livekit_plugin.cpp`, and `lib/src/track/audio_visualizer_web.dart`):
+precomputes the Blackman window LUT once, eliminates per-frame vector
+allocations and by-value copies in C++ FFT/band calculation, throttles desktop
+visualizer FFT & `EventChannel` emissions from 100 Hz (10 ms) to 10 Hz (100 ms),
+and caches the Web `JSFloat32Array` & `toDart` view at 100 ms instead of calling
+`toDart` 2,049 times every 32 ms.
 
 `deep_filter` is libDF, DeepFilterNet's Rust library, which the voice DSP
 (`rust/audio_dsp/src/dfn.rs`) suppresses noise with; crates.io only has an
@@ -764,3 +776,27 @@ Changes since the copy:
   dated before the last one seen when it lets out less history (another
   server's clock may run behind): only one that would let out more is
   skipped. `DatabaseApi` does not change.
+- Sync, state, crypto, and database hot-path optimizations (`// ROOSTER:` in
+  `lib/src/client.dart`, `lib/src/room.dart`, `lib/src/timeline.dart`,
+  `lib/src/models/receipts.dart`, `lib/src/utils/request_and_cache.dart`,
+  `lib/src/utils/pushrule_evaluator.dart`, `lib/encryption/encryption.dart`,
+  `lib/src/sliding_sync/sync_transport_continuity.dart`,
+  `lib/src/database/matrix_sdk_database.dart`, `lib/src/database/indexeddb_box.dart`):
+  O(1) `_roomsById` and `directChats` indexes, in-memory TTL + in-flight dedup
+  cache in `requestAndCache`, skipped redundant DB writes and `_sortRooms()` on
+  ephemeral-only syncs, fixed O(K²) nested decryption loop in `Room.getTimeline`,
+  fixed `_findEvent` per-element `Set` allocations and `_requestEvents` dedup
+  list bug, cached `Room.spaceChildren`, lazy receipt event-id lookup,
+  microtask-coalesced `updateInboundGroupSessionIndexes`, zero-JSON
+  `SyncTransportContinuity.clone()`/`sameAs()`, and O(U+D+C) IndexedDB queries.
+
+`matrix-dart-sdk-drift-db` is vendored from commit
+`95f8198557b73000d72642875a6d1c429b816c0b` so Rooster can optimize the native
+SQLite/Drift persistence layer (`// ROOSTER:` in `lib/database.dart` and
+`lib/matrix_dart_sdk_drift_db.dart`): adds missing indexes on
+`olm_session_data(identity_key)` and `inbound_group_session(uploaded) WHERE uploaded = 0`,
+eliminates O(U*(D+C)) / O(R²) / O(E²) quadratic joins in `getUserDeviceKeys`,
+`getRoomList`, and `_getEventsByIds`, batches `getOlmSessionsForDevices` into a
+single `IN` query, converts single-column read-modify-write setters into direct
+SQL `UPDATE`s, removes redundant inner `SAVEPOINT`s on single inserts, and
+coalesces `timeline_fragment_data` updates once per room per transaction.

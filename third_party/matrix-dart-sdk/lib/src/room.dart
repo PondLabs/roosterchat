@@ -208,6 +208,11 @@ class Room {
 
     (states[state.type] ??= {})[stateKey] = state;
 
+    // ROOSTER: invalidate cached spaceChildren when m.space.child updates.
+    if (state.type == EventTypes.SpaceChild) {
+      _cachedSpaceChildren = null;
+    }
+
     client.onRoomState.add((roomId: id, state: state));
   }
 
@@ -426,35 +431,24 @@ class Room {
     });
   }
 
-  String? _cachedDirectChatMatrixId;
-
   /// If this room is a direct chat, this is the matrix ID of the user.
   /// Returns null otherwise.
+  // ROOSTER: O(1) cached reverse lookup on Client (negative-cached too),
+  // avoiding rebuilding client.directChats and scanning every DM on each call.
   String? get directChatMatrixID {
-    // Calculating the directChatMatrixId can be expensive. We cache it and
-    // validate the cache instead every time.
-    final cache = _cachedDirectChatMatrixId;
-    if (cache != null) {
-      final roomIds = client.directChats[cache];
-      if (roomIds != null && roomIds.contains(id)) {
-        return cache;
-      }
-    }
+    final directUser = client.directChatUserIdForRoom(id);
+    if (directUser != null) return directUser;
 
     if (membership == Membership.invite) {
       final userID = client.userID;
       if (userID == null) return null;
       final invitation = getState(EventTypes.RoomMember, userID);
       if (invitation != null && invitation.content['is_direct'] == true) {
-        return _cachedDirectChatMatrixId = invitation.senderId;
+        return invitation.senderId;
       }
     }
 
-    final mxId = client.directChats.entries
-        .firstWhereOrNull((e) => e.value.contains(id))
-        ?.key;
-    if (mxId?.isValidMatrixId == true) return _cachedDirectChatMatrixId = mxId;
-    return _cachedDirectChatMatrixId = null;
+    return null;
   }
 
   /// Whether this is a direct chat or not.
@@ -2222,31 +2216,34 @@ class Room {
     }
 
     // Try again to decrypt encrypted events and update the database.
+    // ROOSTER: fixed O(K^2) nested loop that opened K DB transactions and ran
+    // K^2 decrypt attempts when opening a room with K undecryptable events.
     if (encrypted && client.encryptionEnabled) {
-      // decrypt messages
-      for (var i = 0; i < chunk.events.length; i++) {
-        if (chunk.events[i].type == EventTypes.Encrypted) {
-          if (eventContextId != null) {
-            // for the fragmented timeline, we don't cache the decrypted
-            //message in the database
+      if (eventContextId != null) {
+        // for the fragmented timeline, we don't cache the decrypted
+        // message in the database
+        for (var i = 0; i < chunk.events.length; i++) {
+          if (chunk.events[i].type == EventTypes.Encrypted) {
             chunk.events[i] = await client.encryption!.decryptRoomEvent(
               chunk.events[i],
             );
-          } else {
-            // else, we need the database
-            await client.database.transaction(() async {
-              for (var i = 0; i < chunk.events.length; i++) {
-                if (chunk.events[i].content['can_request_session'] == true) {
-                  chunk.events[i] = await client.encryption!.decryptRoomEvent(
-                    chunk.events[i],
-                    store: !isArchived,
-                    updateType: EventUpdateType.history,
-                  );
-                }
-              }
-            });
           }
         }
+      } else if (chunk.events.any((e) =>
+          e.type == EventTypes.Encrypted &&
+          e.content['can_request_session'] == true)) {
+        await client.database.transaction(() async {
+          for (var i = 0; i < chunk.events.length; i++) {
+            if (chunk.events[i].content['can_request_session'] == true) {
+              chunk.events[i] = await client.encryption!.decryptRoomEvent(
+                chunk.events[i],
+                store: !isArchived,
+                updateType: EventUpdateType.history,
+              );
+            }
+          }
+          await client.encryption!.flushDirtySessionIndexes();
+        });
       }
     }
 
@@ -3178,23 +3175,40 @@ class Room {
           .toList() ??
       [];
 
+  // ROOSTER: cache parsed & sorted spaceChildren until m.space.child changes
+  // (also detects direct mutations to states[EventTypes.SpaceChild]).
+  List<SpaceChild>? _cachedSpaceChildren;
+  Map<String, StrippedStateEvent>? _cachedSpaceChildMap;
+  int _cachedSpaceChildLen = -1;
+
   /// List all children of this space. Children without a `via` domain will be
   /// ignored.
   /// Children are sorted by the `order` while those without this field will be
   /// sorted at the end of the list.
-  List<SpaceChild> get spaceChildren => !isSpace
-      ? throw Exception('Room is not a space!')
-      : (states[EventTypes.SpaceChild]
-              ?.values
+  List<SpaceChild> get spaceChildren {
+    if (!isSpace) throw Exception('Room is not a space!');
+    final map = states[EventTypes.SpaceChild];
+    final len = map?.length ?? 0;
+    var cached = _cachedSpaceChildren;
+    if (cached == null ||
+        !identical(map, _cachedSpaceChildMap) ||
+        len != _cachedSpaceChildLen) {
+      cached = map?.values
               .map((state) => SpaceChild.fromState(state))
               .where((child) => child.via.isNotEmpty)
               .toList() ??
-          [])
-    ..sort(
-      (a, b) => a.order.isEmpty || b.order.isEmpty
-          ? b.order.compareTo(a.order)
-          : a.order.compareTo(b.order),
-    );
+          [];
+      cached.sort(
+        (a, b) => a.order.isEmpty || b.order.isEmpty
+            ? b.order.compareTo(a.order)
+            : a.order.compareTo(b.order),
+      );
+      _cachedSpaceChildren = cached;
+      _cachedSpaceChildMap = map;
+      _cachedSpaceChildLen = len;
+    }
+    return List<SpaceChild>.of(cached);
+  }
 
   /// Adds or edits a child of this space.
   Future<void> setSpaceChild(

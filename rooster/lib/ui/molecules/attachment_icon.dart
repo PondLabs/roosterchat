@@ -22,11 +22,13 @@ class _AttachmentIconState extends State<AttachmentIcon> {
   void initState() {
     if (Mime.imageTypes.contains(widget.attachment.mimeType) &&
         widget.attachment.data != null) {
-      image = Image.memory(widget.attachment.data!).image;
+      image = ResizeImage.resizeIfNeeded(
+          96, 96, MemoryImage(widget.attachment.data!));
     }
 
     if (widget.attachment.thumbnailFile != null) {
-      image = Image.memory(widget.attachment.thumbnailFile!).image;
+      image = ResizeImage.resizeIfNeeded(
+          96, 96, MemoryImage(widget.attachment.thumbnailFile!));
     }
 
     super.initState();
