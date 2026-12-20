@@ -625,6 +625,11 @@ tjs.MeshBasicMaterial _unlit(
 /// one in the screen's plane. Each has its own unit quad, so it disposes
 /// like any mesh.
 class _Billboard extends tjs.Mesh {
+  /// Incremented whenever any billboard is created or disposed so
+  /// [PuttWorld3D] can cache its billboard list instead of traversing the
+  /// full scene graph every frame.
+  static int _version = 0;
+
   _Billboard({
     tjs.Texture? map,
     Object color = 0xFFFFFF,
@@ -645,6 +650,7 @@ class _Billboard extends tjs.Mesh {
         ) {
     castShadow = false;
     receiveShadow = false;
+    _version++;
   }
 
   /// The spin in the screen's plane, radians.
@@ -652,6 +658,12 @@ class _Billboard extends tjs.Mesh {
 
   /// Its material, typed.
   tjs.MeshBasicMaterial get look => material as tjs.MeshBasicMaterial;
+
+  @override
+  void dispose() {
+    _version++;
+    super.dispose();
+  }
 }
 
 /// An ink outline for a character's [mesh]: its geometry pushed out along

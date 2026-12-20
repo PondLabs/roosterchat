@@ -246,7 +246,15 @@ class MatrixSpace extends Space {
 
   void onStateChanged(
       ({String roomId, matrix.StrippedStateEvent state}) event) {
-    refresh();
+    final type = event.state.type;
+    if (type == matrix.EventTypes.SpaceChild ||
+        type == matrix.EventTypes.SpaceParent ||
+        type == matrix.EventTypes.RoomName ||
+        type == matrix.EventTypes.RoomAvatar ||
+        type == matrix.EventTypes.RoomCanonicalAlias ||
+        type == matrix.EventTypes.RoomTopic) {
+      refresh();
+    }
   }
 
   @override
@@ -371,12 +379,25 @@ class MatrixSpace extends Space {
     });
   }
 
+  bool _updateScheduled = false;
+
+  void _scheduleUpdate() {
+    if (_updateScheduled || _onUpdate.isClosed) return;
+    _updateScheduled = true;
+    scheduleMicrotask(() {
+      _updateScheduled = false;
+      if (!_onUpdate.isClosed) {
+        _onUpdate.add(null);
+      }
+    });
+  }
+
   void _onRoomAdded(Room room) {
     _subscriptions.add(room.onUpdate.listen((event) {
       _onChildUpdated.add(room);
-      // Unread counts and last activity are computed from the rooms, and the
-      // space icon, header dot and taskbar badge follow this stream.
-      _onUpdate.add(null);
+      // Coalesce bursts of room updates within the same sync into one space
+      // notification so the sidebar, nav bar counts, and badges rebuild once.
+      _scheduleUpdate();
     }));
   }
 
@@ -499,23 +520,38 @@ class MatrixSpace extends Space {
       }
     }
 
+    // Skip ephemeral-only (typing/receipt) room updates, matching MatrixRoom.
+    bool hasRelevantUpdate(matrix.JoinedRoomUpdate u) =>
+        u.timeline != null ||
+        u.state != null ||
+        u.stateAfter != null ||
+        u.accountData != null ||
+        u.summary != null ||
+        u.unreadNotifications != null ||
+        u.unreadThreadNotifications != null;
+
     // One update for the sync, however many of this space's rooms it
     // touched: every listener (the sidebar, the nav bar counts, the colour
     // scheme) used to run once per room, and roomsWithChildren walks the
     // subspaces on every call.
     final children = roomsWithChildren;
-    if (update.keys.any((id) => children.any((i) => i.identifier == id))) {
+    final touched = children.any((room) {
+      final roomUpdate = update[room.identifier];
+      return roomUpdate != null && hasRelevantUpdate(roomUpdate);
+    });
+    if (touched) {
       _updateTopLevelStatus();
-      _onUpdate.add(null);
+      _scheduleUpdate();
     }
   }
 
   @override
   List<SpaceChild> get children {
-    List<SpaceChild> result = List.empty(growable: true);
-    _matrixRoom.spaceChildren.sort((a, b) => a.order.compareTo(b.order));
+    final result = <SpaceChild>[];
+    final spaceChildren = _matrixRoom.spaceChildren;
+    spaceChildren.sort((a, b) => a.order.compareTo(b.order));
 
-    for (var child in _matrixRoom.spaceChildren) {
+    for (var child in spaceChildren) {
       var id = child.roomId;
       if (id == null) continue;
 

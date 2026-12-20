@@ -159,12 +159,17 @@ class Timeline {
           addAggregatedEvent(e);
         }
         // Fetch all users from database we have got here.
-        for (final event in events) {
-          if (room.getState(EventTypes.RoomMember, event.senderId) != null) {
+        // ROOSTER: iterate deduplicated senders of the newly loaded
+        // eventsFromStore instead of re-scanning already-loaded events.
+        final senderIds = <String>{};
+        for (final event in eventsFromStore) {
+          senderIds.add(event.senderId);
+        }
+        for (final senderId in senderIds) {
+          if (room.getState(EventTypes.RoomMember, senderId) != null) {
             continue;
           }
-          final dbUser =
-              await room.client.database.getUser(event.senderId, room);
+          final dbUser = await room.client.database.getUser(senderId, room);
           if (dbUser != null) room.setState(dbUser);
         }
 
@@ -458,31 +463,22 @@ class Timeline {
   }
 
   int _findEvent({String? event_id, String? unsigned_txid}) {
-    // we want to find any existing event where either the passed event_id or the passed unsigned_txid
-    // matches either the event_id or transaction_id of the existing event.
-    // For that we create two sets, searchNeedle, what we search, and searchHaystack, where we check if there is a match.
-    // Now, after having these two sets, if the intersect between them is non-empty, we know that we have at least one match in one pair,
-    // thus meaning we found our element.
-    final searchNeedle = <String>{};
-    if (event_id != null) {
-      searchNeedle.add(event_id);
+    // ROOSTER: direct string equality instead of allocating 3 Sets per element.
+    if (event_id == null && unsigned_txid == null) {
+      return events.length;
     }
-    if (unsigned_txid != null) {
-      searchNeedle.add(unsigned_txid);
-    }
-    int i;
-    for (i = 0; i < events.length; i++) {
-      final searchHaystack = <String>{events[i].eventId};
-
-      final txnid = events[i].transactionId;
+    for (var i = 0; i < events.length; i++) {
+      final ev = events[i];
+      final evId = ev.eventId;
+      if (event_id != null && evId == event_id) return i;
+      if (unsigned_txid != null && evId == unsigned_txid) return i;
+      final txnid = ev.transactionId;
       if (txnid != null) {
-        searchHaystack.add(txnid);
-      }
-      if (searchNeedle.intersection(searchHaystack).isNotEmpty) {
-        break;
+        if (event_id != null && txnid == event_id) return i;
+        if (unsigned_txid != null && txnid == unsigned_txid) return i;
       }
     }
-    return i;
+    return events.length;
   }
 
   void _removeEventFromSet(Set<Event> eventSet, Event event) {

@@ -79,33 +79,52 @@ impl Resampler {
         debug_assert_eq!(output.len(), self.output_len(input.len()));
         let hist_len = self.history.len();
         let n_taps = self.taps.len();
+        let up = self.up;
+        let down = self.down;
+        let taps = &self.taps;
+        let history = &self.history;
+        let out_len = output.len();
         let mut out_i = 0;
-        // Intermediate index of the next output sample relative to the start of
-        // this block, expressed as (input index, sub-phase).
-        for &x in input.iter() {
-            // push sample into delay line
-            self.history.copy_within(1.., 0);
-            self.history[hist_len - 1] = x;
-            // The intermediate stream has `up` slots per input sample; slot 0 of
-            // input sample in_i is intermediate index in_i*up. We emit an output
-            // whenever the phase accumulator lands inside this input sample.
-            while self.phase < self.up && out_i < output.len() {
-                // Output sample at intermediate index t = in_i*up + phase.
-                // Convolve: y = sum_j taps[j] * x_up[t - j], x_up nonzero only at
-                // multiples of `up`. Nonzero j satisfy (phase - j) % up == 0.
+
+        // Evaluate the FIR directly over `(history, input)` without shifting
+        // `history` on every sample (avoids `input.len()` memmoves per block).
+        for idx in 0..input.len() {
+            while self.phase < up && out_i < out_len {
                 let mut acc = 0.0f32;
                 let mut j = self.phase;
-                let mut k = 0usize; // how many input samples back
-                while j < n_taps && k < hist_len {
-                    acc += self.taps[j] * self.history[hist_len - 1 - k];
-                    j += self.up;
-                    k += 1;
+                let mut k = 0usize;
+                if idx + 1 >= hist_len {
+                    while j < n_taps && k < hist_len {
+                        acc += taps[j] * input[idx - k];
+                        j += up;
+                        k += 1;
+                    }
+                } else {
+                    while j < n_taps && k <= idx {
+                        acc += taps[j] * input[idx - k];
+                        j += up;
+                        k += 1;
+                    }
+                    while j < n_taps && k < hist_len {
+                        acc += taps[j] * history[hist_len - (k - idx)];
+                        j += up;
+                        k += 1;
+                    }
                 }
                 output[out_i] = acc;
                 out_i += 1;
-                self.phase += self.down;
+                self.phase += down;
             }
-            self.phase -= self.up;
+            self.phase -= up;
+        }
+
+        // Update delay line once per block with the last `hist_len` samples.
+        let n_in = input.len();
+        if n_in >= hist_len {
+            self.history.copy_from_slice(&input[n_in - hist_len..]);
+        } else if n_in > 0 {
+            self.history.copy_within(n_in.., 0);
+            self.history[hist_len - n_in..].copy_from_slice(input);
         }
     }
 }

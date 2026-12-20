@@ -49,12 +49,13 @@ class WindowsNotifier implements Notifier {
     final dir = await getTemporaryDirectory();
     var file = p.join(dir.path, "com.pondlabs.rooster", "rooster_app_icon.png");
 
-    ByteData data = await rootBundle
-        .load("assets/images/app_icon/app_icon_transparent_cropped.png");
-
     var imageFile = File(file);
-    imageFile.createSync(recursive: true);
-    imageFile.writeAsBytes(data.buffer.asInt8List());
+    if (!await imageFile.exists()) {
+      ByteData data = await rootBundle
+          .load("assets/images/app_icon/app_icon_transparent_cropped.png");
+      await imageFile.create(recursive: true);
+      await imageFile.writeAsBytes(data.buffer.asUint8List());
+    }
     var uri = Uri.file(file, windows: true);
 
     await WinToast.instance().initialize(

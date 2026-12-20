@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:rooster/cache/file_provider.dart';
 import 'package:rooster/client/attachment.dart';
@@ -69,7 +70,7 @@ class MatrixUrlPreviewComponent implements UrlPreviewComponent<MatrixClient> {
   /// messages scrolled into view share every request; the cap only spaces
   /// the requests a page of links makes, so a burst of history does not
   /// open a dozen homeserver previews at once and get throttled.
-  final List<({Timeline timeline, TimelineEvent event})> _warming = [];
+  final Queue<({Timeline timeline, TimelineEvent event})> _warming = Queue();
   int _warmingInFlight = 0;
 
   static const maxWarmedPreviewsInFlight = 4;
@@ -79,7 +80,7 @@ class MatrixUrlPreviewComponent implements UrlPreviewComponent<MatrixClient> {
     for (final event in events) {
       if (event.status == TimelineEventStatus.error) continue;
       if (!shouldGetPreviewDataForTimelineEvent(timeline, event)) continue;
-      _warming.add((timeline: timeline, event: event));
+      _warming.addLast((timeline: timeline, event: event));
     }
     _warmNext();
   }
@@ -87,7 +88,7 @@ class MatrixUrlPreviewComponent implements UrlPreviewComponent<MatrixClient> {
   void _warmNext() {
     while (
         _warmingInFlight < maxWarmedPreviewsInFlight && _warming.isNotEmpty) {
-      final task = _warming.removeAt(0);
+      final task = _warming.removeFirst();
       _warmingInFlight += 1;
       getPreview(task.timeline, task.event)
           .then((data) => (imageWarmer ?? UrlPreviewComponent.warmImages)(data),

@@ -46,6 +46,48 @@ class PuttMiniMapFrame {
     required this.aimPower,
     this.showFeather = false,
   });
+
+  static bool _near(double a, double b, [double eps = 1e-3]) =>
+      (a - b).abs() < eps;
+
+  static bool _nearVec(Vec2 a, Vec2 b) => _near(a.x, b.x) && _near(a.y, b.y);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! PuttMiniMapFrame) return false;
+    if (!identical(hole, other.hole) && hole != other.hole) return false;
+    if (tint != other.tint ||
+        showFeather != other.showFeather ||
+        !_nearVec(forward, other.forward) ||
+        !_nearVec(mine, other.mine) ||
+        !_near(aimAngle, other.aimAngle) ||
+        !_near(aimPower, other.aimPower) ||
+        others.length != other.others.length) {
+      return false;
+    }
+    for (var i = 0; i < others.length; i++) {
+      if (others[i].$2 != other.others[i].$2 ||
+          !_nearVec(others[i].$1, other.others[i].$1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        hole,
+        (forward.x * 1000).round(),
+        (forward.y * 1000).round(),
+        (mine.x * 1000).round(),
+        (mine.y * 1000).round(),
+        tint,
+        showFeather,
+        others.length,
+        (aimAngle * 1000).round(),
+        (aimPower * 1000).round(),
+      );
 }
 
 /// The score strip gives this corner to the map while aiming.
@@ -271,5 +313,5 @@ class PuttMiniMapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PuttMiniMapPainter oldDelegate) => true;
+  bool shouldRepaint(PuttMiniMapPainter oldDelegate) => oldDelegate.map != map;
 }

@@ -34,10 +34,21 @@
   let wasmPromise = null;
   function loadWasm() {
     if (!wasmPromise) {
-      wasmPromise = fetch(WASM_URL).then((r) => {
-        if (!r.ok) throw new Error("audio_dsp.wasm: HTTP " + r.status);
-        return r.arrayBuffer();
-      });
+      // Compile audio_dsp.wasm once into a reusable WebAssembly.Module so
+      // probe() and create() share the compiled module without copying or
+      // recompiling the 11 MB binary on every call join.
+      wasmPromise = (async () => {
+        const res = await fetch(WASM_URL);
+        if (!res.ok) throw new Error("audio_dsp.wasm: HTTP " + res.status);
+        if (typeof WebAssembly.compileStreaming === "function") {
+          try {
+            return await WebAssembly.compileStreaming(res.clone());
+          } catch (_) {
+            // Fall back if the server omitted application/wasm MIME type.
+          }
+        }
+        return await WebAssembly.compile(await res.arrayBuffer());
+      })();
       wasmPromise.catch(() => {
         wasmPromise = null;
       });
@@ -78,8 +89,7 @@
           },
           (reason) => done({ ok: false, reason: reason }),
         );
-        const copy = bytes.slice(0);
-        worker.postMessage({ type: "probe", wasm: copy }, [copy]);
+        worker.postMessage({ type: "probe", wasm: bytes });
       } catch (e) {
         done({ ok: false, reason: String((e && e.message) || e) });
       }
@@ -263,8 +273,7 @@
       }, fail);
       const channel = new MessageChannel();
       node.port.postMessage({ type: "worker", port: channel.port1 }, [channel.port1]);
-      const copy = wasm.slice(0);
-      worker.postMessage({ type: "init", wasm: copy, params: params || {}, port: channel.port2 }, [copy, channel.port2]);
+      worker.postMessage({ type: "init", wasm: wasm, params: params || {}, port: channel.port2 }, [channel.port2]);
 
       await ctx.resume();
       // Not before the worker's DSP runs: until then the worklet passes the

@@ -260,27 +260,28 @@ class TimelineEventMenu {
     }
 
     if (canAddReaction) {
-      // The same list as above (it sorts the recents and walks the packs
-      // each time it is asked).
-      var recent = reactions != null ? recentReactions : null;
-
-      var availableEmoji = emoticons!.availableEmoji;
-
-      if (recent != null && recent.isNotEmpty) {
-        availableEmoji.insert(
-            0,
-            DynamicEmoticonPack(
-                identifier: "dynamic_pack_frequently_used_reactions",
-                displayName: EmojiPicker.labelChatEmojiFrequentlyUsed,
-                icon: Icons.schedule,
-                emoticons: recent,
-                usage: EmoticonUsage.all));
-      }
+      // Defer building availableEmoji and the frequently-used pack until the
+      // user actually opens the reaction picker, rather than on every hover.
+      final recent = reactions != null ? recentReactions : null;
+      final emoticonComponent = emoticons!;
 
       addReactionAction = TimelineEventMenuEntry(
         name: CommonStrings.promptAddReaction,
         icon: Icons.add_reaction,
         secondaryMenuBuilder: (context, dismissSecondaryMenu) {
+          final availableEmoji = emoticonComponent.availableEmoji;
+
+          if (recent != null && recent.isNotEmpty) {
+            availableEmoji.insert(
+                0,
+                DynamicEmoticonPack(
+                    identifier: "dynamic_pack_frequently_used_reactions",
+                    displayName: EmojiPicker.labelChatEmojiFrequentlyUsed,
+                    icon: Icons.schedule,
+                    emoticons: recent,
+                    usage: EmoticonUsage.all));
+          }
+
           return EmojiPicker(availableEmoji,
               searchDelegate: (search) => AutofillUtils.searchEmoticon(search,
                       client: timeline.client, room: timeline.room, limit: 50)

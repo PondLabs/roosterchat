@@ -180,6 +180,7 @@ class _CallSessionPanelState extends State<CallSessionPanel>
     for (var sub in subs) {
       sub.cancel();
     }
+    audioLevel.dispose();
     statUpdateTimer?.cancel();
     soundboard.release();
     super.dispose();

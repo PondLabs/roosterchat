@@ -127,14 +127,19 @@ class ChannelCategories {
     return null;
   }
 
+  late final Map<String, ChannelCategory> _customByRoomId = () {
+    final map = <String, ChannelCategory>{};
+    for (final category in custom) {
+      for (final roomId in category.roomIds) {
+        map.putIfAbsent(roomId, () => category);
+      }
+    }
+    return map;
+  }();
+
   /// The heading of the admin's that holds [roomId], if any: the first one,
   /// should two list it.
-  ChannelCategory? customCategoryOf(String roomId) {
-    for (final category in custom) {
-      if (category.roomIds.contains(roomId)) return category;
-    }
-    return null;
-  }
+  ChannelCategory? customCategoryOf(String roomId) => _customByRoomId[roomId];
 
   /// The built-in heading for channels of [kind].
   ChannelCategory builtInFor(ChannelKind kind) => byId(kind == ChannelKind.voice

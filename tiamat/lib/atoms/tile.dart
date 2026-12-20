@@ -406,8 +406,9 @@ class Tile extends StatelessWidget {
       child: Container(
           decoration:
               BoxDecoration(borderRadius: radius, boxShadow: shadows?.shadows),
-          clipBehavior: Clip.antiAlias,
-          child: glass != null
+          clipBehavior:
+              radius == BorderRadius.zero ? Clip.none : Clip.antiAlias,
+          child: glass != null && glassSigma > 0
               // A BackdropFilter is a full readback of what is behind the
               // tile on every frame, so only a theme that asks for glass
               // pays for one: an identity filter costs the same as a blur

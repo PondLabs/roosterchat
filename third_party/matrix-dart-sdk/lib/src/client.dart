@@ -465,21 +465,103 @@ class Client extends MatrixApi {
   /// Searches in the local cache for the given room and returns null if not
   /// found. If you have loaded the [loadArchive()] before, it can also return
   /// archived rooms.
-  Room? getRoomById(String id) {
-    for (final room in <Room>[...rooms, ..._archivedRooms.map((e) => e.room)]) {
-      if (room.id == id) return room;
-    }
+  // ROOSTER: O(1) room lookup index instead of allocating a combined list and
+  // linearly scanning all rooms on every call.
+  final Map<String, Room> _roomsById = {};
 
+  void _rebuildRoomsIndex() {
+    _roomsById.clear();
+    for (final room in _rooms) {
+      _roomsById[room.id] = room;
+    }
+  }
+
+  Room? getRoomById(String id) {
+    if (_roomsById.length != _rooms.length) {
+      _rebuildRoomsIndex();
+    }
+    final hit = _roomsById[id];
+    if (hit != null) return hit;
+    if (_archivedRooms.isNotEmpty) {
+      for (final archive in _archivedRooms) {
+        if (archive.room.id == id) return archive.room;
+      }
+    }
     return null;
   }
 
-  Map<String, List<String>> get directChats =>
-      (_accountData['m.direct']?.content ?? {}).map(
-        (userId, list) => MapEntry(
-          userId,
-          (list is! List) ? [] : list.whereType<String>().toList(),
-        ),
-      );
+  // ROOSTER: cache parsed m.direct map and reverse roomId->userId lookup so
+  // Room.isDirectChat / directChatMatrixID are O(1) with zero map allocations.
+  BasicEvent? _cachedDirectEvent;
+  Map<String, Object?>? _cachedDirectContent;
+  int _cachedDirectContentLen = -1;
+  Map<String, List<String>> _cachedDirectChats = const {};
+  Map<String, String> _cachedDirectRoomToUser = const {};
+
+  void _ensureDirectChatsCache() {
+    final event = _accountData['m.direct'];
+    final content = event?.content;
+    final len = content?.length ?? 0;
+    if (identical(event, _cachedDirectEvent) &&
+        identical(content, _cachedDirectContent) &&
+        len == _cachedDirectContentLen) {
+      return;
+    }
+    _cachedDirectEvent = event;
+    _cachedDirectContent = content;
+    _cachedDirectContentLen = len;
+    if (content == null || content.isEmpty) {
+      _cachedDirectChats = const {};
+      _cachedDirectRoomToUser = const {};
+      return;
+    }
+    final chats = <String, List<String>>{};
+    final reverse = <String, String>{};
+    for (final entry in content.entries) {
+      final list = entry.value;
+      final roomIds =
+          list is! List ? <String>[] : list.whereType<String>().toList();
+      chats[entry.key] = roomIds;
+      if (entry.key.isValidMatrixId) {
+        for (final roomId in roomIds) {
+          reverse.putIfAbsent(roomId, () => entry.key);
+        }
+      }
+    }
+    _cachedDirectChats = chats;
+    _cachedDirectRoomToUser = reverse;
+  }
+
+  /// ROOSTER: O(1) lookup of the m.direct partner user ID for [roomId].
+  String? directChatUserIdForRoom(String roomId) {
+    _ensureDirectChatsCache();
+    return _cachedDirectRoomToUser[roomId];
+  }
+
+  // ROOSTER: in-memory cache + in-flight deduplication for requestAndCache()
+  // (e.g. getVersions(), getWellknown()), avoiding repeated DB isolate queries
+  // and JSON decodes on every sync and media download.
+  final Map<String, ({Object? value, DateTime expiresAt})> memoryRequestCache =
+      {};
+  final Map<String, Future<Object?>> inFlightRequestCache = {};
+
+  void _clearMemoryCaches() {
+    memoryRequestCache.clear();
+    inFlightRequestCache.clear();
+    _cachedDirectEvent = null;
+    _cachedDirectContent = null;
+    _cachedDirectContentLen = -1;
+    _cachedDirectChats = const {};
+    _cachedDirectRoomToUser = const {};
+  }
+
+  Map<String, List<String>> get directChats {
+    _ensureDirectChatsCache();
+    return {
+      for (final entry in _cachedDirectChats.entries)
+        entry.key: List<String>.of(entry.value),
+    };
+  }
 
   /// Returns the first room ID from the store (the room with the latest event)
   /// which is a private chat with the user [userId].
@@ -2660,6 +2742,7 @@ class Client extends MatrixApi {
           .then((keys) => _userDeviceKeys = keys);
       roomsLoading = database.getRoomList(this).then((rooms) async {
         _rooms = rooms;
+        _rebuildRoomsIndex(); // ROOSTER
         // ROOSTER: with the per-thread unread counts they had.
         await _restoreUnreadThreadNotifications();
         await _restoreStickyEvents(); // ROOSTER: T5.2
@@ -2746,6 +2829,8 @@ class Client extends MatrixApi {
     _id = accessToken = _syncFilterId = homeserver =
         _userID = _deviceID = _deviceName = _prevBatch = _trackedUserIds = null;
     _rooms = [];
+    _roomsById.clear(); // ROOSTER
+    _clearMemoryCaches(); // ROOSTER
     _eventsPendingDecryption.clear();
     _unansweredKeyQueries.clear(); // ROOSTER
     // ROOSTER: Sliding Sync starts again with the next login.
@@ -2908,11 +2993,13 @@ class Client extends MatrixApi {
     SyncTransportContinuity? before,
     SyncTransportContinuity next,
   ) async {
-    final json = next.toJson();
-    if (before != null && jsonEncode(before.toJson()) == jsonEncode(json)) {
+    if (before != null && before.sameAs(next)) {
       return;
     }
-    await database.cacheCustomObject(SyncTransportContinuity.cacheKey, json);
+    await database.cacheCustomObject(
+      SyncTransportContinuity.cacheKey,
+      next.toJson(),
+    );
   }
 
   /// ROOSTER: One Sliding Sync request, processed like a `/v3/sync`.
@@ -2971,7 +3058,7 @@ class Client extends MatrixApi {
     );
     final delivered = [...?update.toDevice];
     continuity.dropRepeats(update, SyncTransport.slidingSync);
-    final next = SyncTransportContinuity.fromJson(continuity.toJson())
+    final next = continuity.clone()
       ..pos = response.pos ?? transport.pos
       ..toDeviceSince = response.toDeviceNextBatch ?? transport.toDeviceSince;
 
@@ -3531,7 +3618,24 @@ class Client extends MatrixApi {
         sync.deviceUnusedFallbackKeyTypes,
       );
     }
-    _sortRooms();
+    // ROOSTER: only sort rooms when sync actually brought room changes that
+    // could affect ordering (skip ephemeral-only typing/receipt syncs).
+    final syncRooms = sync.rooms;
+    final hasRoomOrderChange = syncRooms != null &&
+        ((syncRooms.invite?.isNotEmpty ?? false) ||
+            (syncRooms.leave?.isNotEmpty ?? false) ||
+            (syncRooms.join?.values.any((u) =>
+                    (u.timeline?.events?.isNotEmpty ?? false) ||
+                    (u.state?.isNotEmpty ?? false) ||
+                    (u.stateAfter?.isNotEmpty ?? false) ||
+                    u.unreadNotifications != null ||
+                    (u.accountData?.isNotEmpty ?? false)) ??
+                false));
+    if (hasRoomOrderChange) {
+      _sortRooms();
+    }
+    // ROOSTER: flush coalesced Megolm index updates before closing sync tx.
+    await encryption?.flushDirtySessionIndexes();
     // ROOSTER: keep the per-thread unread counts this sync changed.
     if (_threadNotificationsDirty) await storeUnreadThreadNotifications();
     // ROOSTER: and the sticky events it brought (T5.2).
@@ -3645,6 +3749,12 @@ class Client extends MatrixApi {
       );
       final id = entry.key;
       final syncRoomUpdate = entry.value;
+
+      // ROOSTER: track whether this room was already joined before this sync so
+      // ephemeral-only updates (typing/receipts) do not rewrite room_data.
+      final existingRoom = getRoomById(id);
+      final wasAlreadyJoined =
+          existingRoom != null && existingRoom.membership == Membership.join;
 
       final room = await _updateRoomsByRoomUpdate(id, syncRoomUpdate);
 
@@ -3811,7 +3921,23 @@ class Client extends MatrixApi {
         runInRoot(room.refreshLastEvent);
       }
 
-      await database.storeRoomUpdate(id, syncRoomUpdate, room.lastEvent, this);
+      // ROOSTER: skip full room_data JSON round-trip and DB write when a
+      // JoinedRoomUpdate only carried ephemeral/accountData/sticky events.
+      final skipRoomStore = wasAlreadyJoined &&
+          syncRoomUpdate is JoinedRoomUpdate &&
+          (syncRoomUpdate.timeline?.events?.isEmpty ?? true) &&
+          syncRoomUpdate.timeline?.prevBatch == null &&
+          syncRoomUpdate.timeline?.limited != true &&
+          syncRoomUpdate.unreadNotifications == null &&
+          syncRoomUpdate.summary == null &&
+          (syncRoomUpdate.state?.isEmpty ?? true) &&
+          (syncRoomUpdate.stateAfter?.isEmpty ?? true) &&
+          room.lastEvent?.type != EventTypes.refreshingLastEvent;
+
+      if (!skipRoomStore) {
+        await database.storeRoomUpdate(
+            id, syncRoomUpdate, room.lastEvent, this);
+      }
     }
   }
 
@@ -4025,8 +4151,12 @@ class Client extends MatrixApi {
   ) async {
     // Update the chat list item.
     // Search the room in the rooms
-    final roomIndex = rooms.indexWhere((r) => r.id == roomId);
-    final found = roomIndex != -1;
+    // ROOSTER: O(1) lookup via _roomsById instead of O(R) rooms.indexWhere.
+    if (_roomsById.length != _rooms.length) {
+      _rebuildRoomsIndex();
+    }
+    final existing = _roomsById[roomId];
+    final found = existing != null;
     final membership = chatUpdate is LeftRoomUpdate
         ? Membership.leave
         : chatUpdate is InvitedRoomUpdate
@@ -4034,7 +4164,7 @@ class Client extends MatrixApi {
             : Membership.join;
 
     final room = found
-        ? rooms[roomIndex]
+        ? existing
         : (chatUpdate is JoinedRoomUpdate
             ? Room(
                 id: roomId,
@@ -4062,6 +4192,7 @@ class Client extends MatrixApi {
       final position = membership == Membership.invite ? 0 : rooms.length;
       // Add the new chat to the list
       rooms.insert(position, room);
+      _roomsById[roomId] = room; // ROOSTER
       // ROOSTER
       if (room.unreadThreadNotifications.isNotEmpty) {
         _threadNotificationsDirty = true;
@@ -4069,7 +4200,8 @@ class Client extends MatrixApi {
     }
     // If the membership is "leave" then remove the item and stop here
     else if (found && membership == Membership.leave) {
-      rooms.removeAt(roomIndex);
+      rooms.remove(existing);
+      _roomsById.remove(roomId); // ROOSTER
       // ROOSTER
       if (room.unreadThreadNotifications.isNotEmpty) {
         _threadNotificationsDirty = true;
@@ -4083,29 +4215,29 @@ class Client extends MatrixApi {
     // Update notification, highlight count and/or additional information
     else if (found &&
         chatUpdate is JoinedRoomUpdate &&
-        (rooms[roomIndex].membership != membership ||
-            rooms[roomIndex].notificationCount !=
+        (room.membership != membership ||
+            room.notificationCount !=
                 (chatUpdate.unreadNotifications?.notificationCount ?? 0) ||
-            rooms[roomIndex].highlightCount !=
+            room.highlightCount !=
                 (chatUpdate.unreadNotifications?.highlightCount ?? 0) ||
             // ROOSTER: or the per-thread counts change.
             (!_syncWithoutThreadCounts &&
-                _threadNotificationsChange(rooms[roomIndex], chatUpdate)) ||
+                _threadNotificationsChange(room, chatUpdate)) ||
             chatUpdate.summary != null ||
             chatUpdate.timeline?.prevBatch != null)) {
       /// 1. [InvitedRoomUpdate] doesn't have prev_batch, so we want to set it in case
       ///    the room first appeared in sync update when membership was invite.
       /// 2. We also reset the prev_batch if the timeline is limited.
-      if (rooms[roomIndex].membership == Membership.invite ||
+      if (room.membership == Membership.invite ||
           chatUpdate.timeline?.limited == true) {
-        rooms[roomIndex].prev_batch = chatUpdate.timeline?.prevBatch;
+        room.prev_batch = chatUpdate.timeline?.prevBatch;
       }
-      rooms[roomIndex].membership = membership;
+      room.membership = membership;
 
       if (chatUpdate.unreadNotifications != null) {
-        rooms[roomIndex].notificationCount =
+        room.notificationCount =
             chatUpdate.unreadNotifications?.notificationCount ?? 0;
-        rooms[roomIndex].highlightCount =
+        room.highlightCount =
             chatUpdate.unreadNotifications?.highlightCount ?? 0;
       }
 
@@ -4115,27 +4247,26 @@ class Client extends MatrixApi {
       // nothing about them.
       if (!_syncWithoutThreadCounts &&
           _carriesThreadNotifications(chatUpdate)) {
-        if (_threadNotificationsChange(rooms[roomIndex], chatUpdate)) {
+        if (_threadNotificationsChange(room, chatUpdate)) {
           _threadNotificationsDirty = true;
         }
-        rooms[roomIndex].unreadThreadNotifications =
+        room.unreadThreadNotifications =
             _normalizeThreadNotifications(chatUpdate.unreadThreadNotifications);
       }
 
       final summary = chatUpdate.summary;
       if (summary != null) {
-        final roomSummaryJson = rooms[roomIndex].summary.toJson()
-          ..addAll(summary.toJson());
-        rooms[roomIndex].summary = RoomSummary.fromJson(roomSummaryJson);
+        final roomSummaryJson = room.summary.toJson()..addAll(summary.toJson());
+        room.summary = RoomSummary.fromJson(roomSummaryJson);
       }
       // ignore: deprecated_member_use_from_same_package
-      rooms[roomIndex].onUpdate.add(rooms[roomIndex].id);
+      room.onUpdate.add(room.id);
       if ((chatUpdate.timeline?.limited ?? false) &&
           requestHistoryOnLimitedTimeline) {
         Logs().v(
-          'Limited timeline for ${rooms[roomIndex].id} request history now',
+          'Limited timeline for ${room.id} request history now',
         );
-        runInRoot(rooms[roomIndex].requestHistory);
+        runInRoot(room.requestHistory);
       }
     }
     return room;
@@ -4975,6 +5106,8 @@ class Client extends MatrixApi {
     }
     _trackedUserIds = null;
     rooms.clear();
+    _roomsById.clear(); // ROOSTER
+    _clearMemoryCaches(); // ROOSTER
     await database.clearCache();
     if (continuity != null) {
       // ROOSTER
@@ -5068,7 +5201,12 @@ class Client extends MatrixApi {
     // ignore: deprecated_member_use_from_same_package
     if (dbPresence != null) return presences[userId] = dbPresence;
 
-    if (fetchOnlyFromCached) return CachedPresence.neverSeen(userId);
+    // ROOSTER: cache negative lookups so servers without presence do not hit
+    // the database on every typing notice, read receipt, and message.
+    if (fetchOnlyFromCached) {
+      // ignore: deprecated_member_use_from_same_package
+      return presences[userId] = CachedPresence.neverSeen(userId);
+    }
 
     try {
       final result = await getPresence(userId);
@@ -5108,6 +5246,7 @@ class Client extends MatrixApi {
   /// you can safely make this Client instance null.
   Future<void> dispose({bool closeDatabase = true}) async {
     _disposed = true;
+    _clearMemoryCaches(); // ROOSTER
     await abortSync();
     await encryption?.dispose();
     _encryption = null;

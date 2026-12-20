@@ -680,6 +680,7 @@ class RoomTimelineWidgetViewState extends State<RoomTimelineWidgetView>
                               key.$2 == timeline.events[timelineIndex].eventId);
 
                           return Container(
+                            key: ValueKey<String>(key.$2),
                             alignment: Alignment.center,
                             color: preferences.developerMode.value &&
                                     BuildConfig.DEBUG
@@ -708,10 +709,11 @@ class RoomTimelineWidgetViewState extends State<RoomTimelineWidgetView>
                           );
                         },
                         findChildIndexCallback: (key) {
-                          var timelineIndex = indexOfKey(key);
-                          if (timelineIndex == -1) {
-                            Log.w(
-                                "Failed to get timeline index for key: $timelineIndex");
+                          final timelineIndex = key is ValueKey<String>
+                              ? indexOfEventId(key.value)
+                              : indexOfKey(key);
+                          if (timelineIndex == -1 ||
+                              timelineIndex >= recentItemsCount) {
                             return null;
                           }
 
@@ -738,6 +740,7 @@ class RoomTimelineWidgetViewState extends State<RoomTimelineWidgetView>
                               key.$2 == timeline.events[timelineIndex].eventId);
 
                           return Container(
+                            key: ValueKey<String>(key.$2),
                             alignment: Alignment.center,
                             color: preferences.developerMode.value &&
                                     BuildConfig.DEBUG
@@ -766,10 +769,11 @@ class RoomTimelineWidgetViewState extends State<RoomTimelineWidgetView>
                           );
                         },
                         findChildIndexCallback: (key) {
-                          var timelineIndex = indexOfKey(key);
-                          if (timelineIndex == -1) {
-                            Log.w(
-                                "Failed to get timeline index for key: $timelineIndex");
+                          final timelineIndex = key is ValueKey<String>
+                              ? indexOfEventId(key.value)
+                              : indexOfKey(key);
+                          if (timelineIndex == -1 ||
+                              timelineIndex < recentItemsCount) {
                             return null;
                           }
 
@@ -955,14 +959,8 @@ class RoomTimelineWidgetViewState extends State<RoomTimelineWidgetView>
 
     var state = key.$1.currentState;
 
-    var index = timeline.events.indexWhere((i) => i.eventId == event);
-
-    if (index == -1) {
-      Log.w("Could not find the event in the timeline view");
-    }
-
     if (state is TimelineEventViewWidget) {
-      (state as TimelineEventViewWidget).update(index);
+      (state as TimelineEventViewWidget).update(keyIndex);
     } else {
       Log.w("Failed to get state");
     }

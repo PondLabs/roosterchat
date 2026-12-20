@@ -13,7 +13,7 @@ class SystemWideShortcuts {
     for (var shortcut in shortcuts.entries) {
       var hotkey = preferences.getSystemHotkey(shortcut.key);
       if (hotkey != null) {
-        await shortcut.value.setHotkey(hotkey);
+        await shortcut.value.setHotkey(hotkey, persist: false);
       }
     }
   }
@@ -97,14 +97,14 @@ class AppShortcut {
     required this.callback,
   });
 
-  Future<void> setHotkey(HotKey newHotkey) async {
+  Future<void> setHotkey(HotKey newHotkey, {bool persist = true}) async {
     if (hotkey != null) {
       await hotKeyManager.unregister(hotkey!);
     }
 
     for (var key in SystemWideShortcuts.shortcuts.values) {
       if (key.hotkey == newHotkey) {
-        await key.clearHotkey();
+        await key.clearHotkey(persist: persist);
       }
     }
 
@@ -117,15 +117,19 @@ class AppShortcut {
 
     hotkey = newHotkey;
 
-    await SystemWideShortcuts.storeHotkeys();
+    if (persist) {
+      await SystemWideShortcuts.storeHotkeys();
+    }
   }
 
-  Future<void> clearHotkey() async {
+  Future<void> clearHotkey({bool persist = true}) async {
     if (hotkey != null) {
       hotKeyManager.unregister(hotkey!);
       hotkey = null;
     }
 
-    await SystemWideShortcuts.storeHotkeys();
+    if (persist) {
+      await SystemWideShortcuts.storeHotkeys();
+    }
   }
 }

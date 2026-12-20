@@ -45,38 +45,25 @@ class IconButton extends StatefulWidget {
 }
 
 class _IconButtonState extends State<IconButton> {
-  bool hovered = false;
-
   @override
   Widget build(BuildContext context) {
     return material.ClipOval(
       child: material.Material(
           color: widget.backgroundColor,
           child: material.InkWell(
-            onTap: widget.onPressed == null ? null : () => widget.onPressed?.call(),
-            child: MouseRegion(
-              onEnter: (event) {
-                setState(() {
-                  hovered = true;
-                });
-              },
-              onExit: (event) {
-                setState(() {
-                  hovered = false;
-                });
-              },
-              cursor: material.MaterialStateMouseCursor.clickable,
-              child: Padding(
-                padding: const EdgeInsets.all(4.0),
-                child: Align(
-                    alignment: Alignment.center,
-                    child: Icon(
-                      widget.icon,
-                      size: widget.size,
-                      color: widget.iconColor ??
-                          material.Theme.of(context).colorScheme.secondary,
-                    )),
-              ),
+            onTap: widget.onPressed == null
+                ? null
+                : () => widget.onPressed?.call(),
+            child: Padding(
+              padding: const EdgeInsets.all(4.0),
+              child: Align(
+                  alignment: Alignment.center,
+                  child: Icon(
+                    widget.icon,
+                    size: widget.size,
+                    color: widget.iconColor ??
+                        material.Theme.of(context).colorScheme.secondary,
+                  )),
             ),
           )),
     );

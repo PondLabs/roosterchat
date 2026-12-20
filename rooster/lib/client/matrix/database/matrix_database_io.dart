@@ -46,8 +46,17 @@ NativeDatabase setupNativeDatabase(File file, {bool readOnly = false}) {
   return NativeDatabase.opened(
     db,
     setup: (database) {
+      database.execute('PRAGMA busy_timeout = 5000;');
+      database.execute('PRAGMA cache_size = -32000;');
+      database.execute('PRAGMA temp_store = MEMORY;');
+      try {
+        database.execute('PRAGMA mmap_size = 268435456;');
+      } catch (_) {
+        // Some SQLite builds/platforms do not support mmap_size.
+      }
       if (!readOnly) {
-        database.execute("pragma journal_mode = wal;");
+        database.execute('PRAGMA journal_mode = WAL;');
+        database.execute('PRAGMA synchronous = NORMAL;');
       }
     },
   );

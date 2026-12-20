@@ -198,9 +198,9 @@ class _RoomMemberListState extends State<RoomMemberList> {
   void getInitialUsers() {
     var users = widget.room.membersList();
     var important = widget.room.importantMembers();
+    final importantIds = {for (final i in important) i.$1.identifier};
 
-    users.removeWhere((element) =>
-        important.any((i) => i.$1.identifier == element.identifier));
+    users.removeWhere((element) => importantIds.contains(element.identifier));
 
     roomMembers = users;
     importantMembers = important;
@@ -212,15 +212,11 @@ class _RoomMemberListState extends State<RoomMemberList> {
     });
 
     var users = await widget.room.fetchMembersList();
+    if (!mounted) return;
     var important = widget.room.importantMembers();
+    final importantIds = {for (final i in important) i.$1.identifier};
 
-    var max = min(limit, users.length);
-
-    for (var i = max - 1; i >= 0; i--) {
-      if (important.any((element) => element.$1 == users[i])) {
-        users.removeAt(i);
-      }
-    }
+    users.removeWhere((element) => importantIds.contains(element.identifier));
 
     setState(() {
       roomMembers = users;

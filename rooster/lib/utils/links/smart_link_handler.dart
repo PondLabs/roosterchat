@@ -5,13 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
 
 class SmartLinkHandling {
+  static Map<String, dynamic>? _handlersJson;
+
   static Future<bool> handleLink(Uri uri) async {
     return false;
   }
 
   static Future<SmartLinkHandler?> getHandler(Uri uri) async {
-    var data = await rootBundle.loadString('assets/data/url_handlers.json');
-    Map<String, dynamic> json = jsonDecode(data);
+    var json = _handlersJson;
+    if (json == null) {
+      var data = await rootBundle.loadString('assets/data/url_handlers.json');
+      json = jsonDecode(data) as Map<String, dynamic>;
+      _handlersJson = json;
+    }
 
     Map<String, dynamic>? entry = json.tryGetMap(uri.host);
 

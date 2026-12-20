@@ -7,55 +7,48 @@ import 'package:flutter/material.dart';
 import 'package:fuzzy/fuzzy.dart';
 
 class AutofillUtils {
+  /// Caches compiled Fuzzy indexes per emoji list + threshold so searching
+  /// 1,900+ Unicode emojis on every keystroke does not rebuild Bitap state.
+  static final Expando<Map<double, Fuzzy<Emoticon>>> _emoticonFuzzyCache =
+      Expando<Map<double, Fuzzy<Emoticon>>>('emoticonFuzzy');
+
   static List<AutofillSearchResult> search(String string, Client client,
       {Room? room}) {
-    List<AutofillSearchResult>? results;
-
+    if (string.isEmpty) return const [];
     var firstChar = string.characters.first;
 
     string = string.substring(1);
     switch (firstChar) {
       case "/":
-        results = room != null ? searchCommands(string, room) : null;
-        string = string.replaceAll("/", "");
-        break;
+        final results = room != null ? searchCommands(string, room) : null;
+        if (results == null || results.isEmpty) return const [];
+        return _fuzzyResults(results, string.replaceAll("/", ""));
       case "#":
-        results = room != null ? searchRooms(string, room) : null;
-        break;
+        // searchRooms already runs Fuzzy and limits to 20 sorted items.
+        return room != null ? searchRooms(string, room) : const [];
       case "@":
-        results = room != null ? searchUsers(string, room) : null;
-        break;
+        return room != null ? searchUsers(string, room) : const [];
       case ":":
-        results = searchEmoticon(string, client: client, room: room);
-        break;
-
+        // searchEmoticon already runs Fuzzy and sorts by score.
+        return searchEmoticon(string, client: client, room: room);
       default:
-        break;
+        return const [];
     }
+  }
 
-    if (results == null) {
-      return [];
-    }
-
+  static List<AutofillSearchResult> _fuzzyResults(
+      List<AutofillSearchResult> results, String query) {
     var fuzzy = Fuzzy<AutofillSearchResult>(results,
         options: FuzzyOptions(keys: [
           WeightedKey(
               name: "alternate",
-              getter: (obj) {
-                return obj.alternateSearchTerm ?? "";
-              },
+              getter: (obj) => obj.alternateSearchTerm ?? "",
               weight: 1),
           WeightedKey(
-              name: "result",
-              getter: (result) {
-                return result.result;
-              },
-              weight: 1)
+              name: "result", getter: (result) => result.result, weight: 1)
         ]));
 
-    return fuzzy.search(string, 20).map((e) {
-      return e.item;
-    }).toList();
+    return fuzzy.search(query, 20).map((e) => e.item).toList();
   }
 
   static List<AutofillSearchResult> searchCommands(String string, Room room) {
@@ -69,31 +62,51 @@ class AutofillUtils {
   }
 
   static List<AutofillSearchResult> searchUsers(String string, Room room) {
-    var result =
-        room.memberIds.map((e) => room.getMemberOrFallback(e)).toList();
-
-    var r = result
-        .map((e) => AutofillSearchResultAvatar(
-                e.displayName, e.identifier, e.avatar, e.defaultColor)
-            as AutofillSearchResult)
-        .toList(growable: true);
-
+    // Score lightweight (displayName, userId) entries first and only resolve
+    // avatars and hash colors for the top 20 returned results.
+    final candidates = <({String displayName, String id, String? alternate})>[];
+    for (final id in room.memberIds) {
+      final member = room.getMemberOrFallback(id);
+      candidates
+          .add((displayName: member.displayName, id: id, alternate: null));
+    }
     if (room.permissions.canMentionRoom) {
-      r.add(AutofillSearchResult("@room", "@room",
-          alternateSearchTerm: "@everyone"));
+      candidates
+          .add((displayName: "@room", id: "@room", alternate: "@everyone"));
     }
 
-    return r;
+    final fuzzy = Fuzzy<({String displayName, String id, String? alternate})>(
+      candidates,
+      options: FuzzyOptions(keys: [
+        WeightedKey(
+            name: "alternate", getter: (obj) => obj.alternate ?? "", weight: 1),
+        WeightedKey(
+            name: "result", getter: (obj) => obj.displayName, weight: 1),
+      ]),
+    );
+
+    final matches = fuzzy.search(string, 20);
+    return matches.map<AutofillSearchResult>((match) {
+      final item = match.item;
+      if (item.id == "@room") {
+        return AutofillSearchResult("@room", "@room",
+            alternateSearchTerm: "@everyone");
+      }
+      final member = room.getMemberOrFallback(item.id);
+      return AutofillSearchResultAvatar(member.displayName, member.identifier,
+          member.avatar, member.defaultColor);
+    }).toList();
   }
 
   static List<AutofillSearchResult> searchRooms(String string, Room room) {
-    var rooms = List<Room>.empty(growable: true);
+    var seen = <Room>{};
+    var rooms = <Room>[];
     var spaces = room.client.spaces
         .where((element) => element.containsRoom(room.identifier));
     for (var space in spaces) {
-      for (var room in space.rooms) {
-        if (!rooms.contains(room)) {
-          rooms.add(room);
+      for (var candidate in space.rooms) {
+        if (seen.add(candidate)) {
+          rooms.add(candidate);
         }
       }
     }
@@ -136,26 +149,31 @@ class AutofillUtils {
   static List<AutofillSearchResultEmoticon> searchEmoticonPacks(
       String string, List<EmoticonPack> packs,
       {int limit = 20, double threshold = 0.2}) {
-    var result = List<AutofillSearchResultEmoticon>.empty(growable: true);
+    var result = <AutofillSearchResultEmoticon>[];
 
     for (var pack in packs) {
-      var fuzzy = Fuzzy<Emoticon>(pack.emoji,
-          options: FuzzyOptions(threshold: threshold, keys: [
-            WeightedKey(
-                name: "shortcode",
-                getter: (obj) {
-                  return obj.shortcode ?? "";
-                },
-                weight: 1)
-          ]));
+      final list = pack.emoji;
+      if (list.isEmpty) continue;
+      final byThreshold =
+          _emoticonFuzzyCache[list] ??= <double, Fuzzy<Emoticon>>{};
+      final fuzzy = byThreshold.putIfAbsent(
+        threshold,
+        () => Fuzzy<Emoticon>(list,
+            options: FuzzyOptions(threshold: threshold, keys: [
+              WeightedKey(
+                  name: "shortcode",
+                  getter: (obj) => obj.shortcode ?? "",
+                  weight: 1)
+            ])),
+      );
 
       var searchResult = fuzzy.search(string, limit);
 
-      result.addAll(searchResult.map((e) {
-        return AutofillSearchResultEmoticon(
+      for (final e in searchResult) {
+        result.add(AutofillSearchResultEmoticon(
             e.item.shortcode!, e.item.slug, e.item,
-            score: e.score);
-      }));
+            score: e.score));
+      }
 
       if (result.length >= limit) {
         break;

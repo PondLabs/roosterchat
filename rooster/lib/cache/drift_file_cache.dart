@@ -31,10 +31,27 @@ class DriftFileCacheDatabase extends _$DriftFileCacheDatabase {
 
   @override
   int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        beforeOpen: (details) async {
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_file_cache_last_accessed '
+            'ON file_cache_entry (last_accessed_timestamp)',
+          );
+        },
+      );
 }
 
 class DriftFileCache implements FileCache {
   DriftFileCacheDatabase? database;
+
+  String? _cacheDir;
+  bool _cacheDirCreated = false;
+  final Map<String, Future<Uri>> _inFlight = {};
+
+  static const int _deleteChunkSize = 500;
+  static const int _cleanConcurrency = 16;
 
   static const String isolateName = "com.pondlabs.rooster.isolate.file_cache";
 
@@ -51,33 +68,48 @@ class DriftFileCache implements FileCache {
               (tbl) => tbl.lastAccessedTimestamp.isSmallerThanValue(timeMs)))
         .get();
 
-    // A count, not every row: this runs at every launch on the database
-    // isolate the Matrix database shares, and loading the whole table over
-    // the port held up the room list behind it.
-    final total = await (db.selectOnly(db.fileCacheEntry)
-          ..addColumns([db.fileCacheEntry.id.count()]))
-        .map((row) => row.read(db.fileCacheEntry.id.count()))
-        .getSingle();
+    if (removeFiles.isEmpty) {
+      Log.i("Found: 0 files for cleaning");
+      return;
+    }
 
-    Log.i("Found: ${removeFiles.length}/$total files for cleaning");
+    Log.i("Found: ${removeFiles.length} files for cleaning");
 
     // Only the entries whose file is gone: one that could not be deleted
     // (in use, on Windows) keeps its entry, for a later clean or logout
     // to find, instead of staying on disk unknown to the cache.
-    final removedIds = (await Future.wait(removeFiles.map((entry) async {
-      try {
-        await _cleanFile(entry);
-        return entry.id;
-      } on FileSystemException catch (error) {
-        Log.w("Could not delete a cached file: ${error.osError?.message}");
-        return null;
-      }
-    })))
-        .nonNulls
-        .toList();
-    await (db.delete(db.fileCacheEntry)
-          ..where((tbl) => tbl.id.isIn(removedIds)))
-        .go();
+    final removedIds = <String>[];
+    for (var i = 0; i < removeFiles.length; i += _cleanConcurrency) {
+      final end = (i + _cleanConcurrency < removeFiles.length)
+          ? i + _cleanConcurrency
+          : removeFiles.length;
+      final batch = await Future.wait(
+        removeFiles.sublist(i, end).map((entry) async {
+          try {
+            await _cleanFile(entry);
+            return entry.id;
+          } on FileSystemException catch (error) {
+            Log.w("Could not delete a cached file: ${error.osError?.message}");
+            return null;
+          }
+        }),
+      );
+      removedIds.addAll(batch.nonNulls);
+    }
+
+    await _deleteIds(db, removedIds);
+  }
+
+  Future<void> _deleteIds(DriftFileCacheDatabase db, List<String> ids) async {
+    if (ids.isEmpty) return;
+    for (var i = 0; i < ids.length; i += _deleteChunkSize) {
+      final end = (i + _deleteChunkSize < ids.length)
+          ? i + _deleteChunkSize
+          : ids.length;
+      final chunk = ids.sublist(i, end);
+      await (db.delete(db.fileCacheEntry)..where((tbl) => tbl.id.isIn(chunk)))
+          .go();
+    }
   }
 
   Future<void> _cleanFile(FileCacheEntryData entry) async {
@@ -96,16 +128,30 @@ class DriftFileCache implements FileCache {
   Future<void> writeBytes(File file, Uint8List bytes) =>
       file.writeAsBytes(bytes);
 
+  Future<String> _ensureCacheDir() async {
+    var dir = _cacheDir;
+    if (dir == null) {
+      final tempDir = await getTemporaryDirectory();
+      dir = p.join(tempDir.path, "com.pondlabs.rooster", "file_cache");
+      _cacheDir = dir;
+    }
+    if (!_cacheDirCreated) {
+      await Directory(dir).create(recursive: true);
+      _cacheDirCreated = true;
+    }
+    return dir;
+  }
+
   /// Writes [bytes] to a new file and gives it the entry [identifier]. A
   /// write or an entry that fails takes the file with it: no file stays
   /// on disk without its entry.
   Future<Uri> _store(String identifier, Uint8List bytes) async {
+    await _ensureCacheDir();
     var path = await generateTempFilePath();
     if (BuildConfig.DEBUG) path += "_${Uri.encodeComponent(identifier)}";
     final db = await get();
     var file = File(path);
     try {
-      await file.create(recursive: true);
       await writeBytes(file, bytes);
 
       var entry = FileCacheEntryCompanion.insert(
@@ -131,7 +177,20 @@ class DriftFileCache implements FileCache {
 
   @override
   Future<void> removeFilesStartingWith(String prefix) {
-    // LIKE with its wildcards escaped: the prefix is matched as it is.
+    if (prefix.isEmpty) {
+      return _remove((_) => const Constant(true));
+    }
+    // Use an exact binary range query on the TEXT primary key so SQLite can
+    // perform a B-tree index range scan instead of a case-insensitive LIKE
+    // full-table scan, while matching wildcard characters literally.
+    final lastUnit = prefix.codeUnitAt(prefix.length - 1);
+    if (lastUnit < 0xFFFF) {
+      final upperBound = prefix.substring(0, prefix.length - 1) +
+          String.fromCharCode(lastUnit + 1);
+      return _remove((tbl) =>
+          tbl.id.isBiggerOrEqualValue(prefix) &
+          tbl.id.isSmallerThanValue(upperBound));
+    }
     final pattern = prefix
         .replaceAll(r'\', r'\\')
         .replaceAll('%', r'\%')
@@ -143,6 +202,8 @@ class DriftFileCache implements FileCache {
       Expression<bool> Function($FileCacheEntryTable tbl) where) async {
     final db = await get();
     final entries = await (db.select(db.fileCacheEntry)..where(where)).get();
+    if (entries.isEmpty) return;
+    final removedIds = <String>[];
     for (final entry in entries) {
       try {
         await _cleanFile(entry);
@@ -152,10 +213,9 @@ class DriftFileCache implements FileCache {
         Log.w("Could not delete a cached file: ${error.osError?.message}");
         continue;
       }
-      await (db.delete(db.fileCacheEntry)
-            ..where((tbl) => tbl.id.equals(entry.id)))
-          .go();
+      removedIds.add(entry.id);
     }
+    await _deleteIds(db, removedIds);
   }
 
   @override
@@ -169,7 +229,18 @@ class DriftFileCache implements FileCache {
     var existing = await getFile(identifier);
     if (existing != null) return existing;
 
-    return _store(identifier, await getter());
+    final pending = _inFlight[identifier];
+    if (pending != null) return pending;
+
+    final future = () async {
+      try {
+        return await _store(identifier, await getter());
+      } finally {
+        _inFlight.remove(identifier);
+      }
+    }();
+    _inFlight[identifier] = future;
+    return future;
   }
 
   /// How stale an entry's access time may get before a read writes it
@@ -219,8 +290,7 @@ class DriftFileCache implements FileCache {
 
   @override
   Future<void> init() async {
-    var tempDir = await getTemporaryDirectory();
-    var temp = p.join(tempDir.path, "com.pondlabs.rooster", "file_cache");
+    var temp = await _ensureCacheDir();
 
     Log.i("Cache: $temp");
 
@@ -250,18 +320,13 @@ class DriftFileCache implements FileCache {
   }
 
   Future<String> newPath() async {
-    final dir = await getTemporaryDirectory();
+    final dir = await _ensureCacheDir();
     String fileName = RandomUtils.getRandomString(30);
-    return p.join(dir.path, "com.pondlabs.rooster", "file_cache", fileName);
+    return p.join(dir, fileName);
   }
 
   Future<String> generateTempFilePath() async {
-    var path = "";
-    for (path = await newPath();
-        await File(path).exists();
-        path = await newPath()) {}
-
-    return path;
+    return newPath();
   }
 
   Future<FileCacheEntryData?> _getByFileId(String fileId) async {

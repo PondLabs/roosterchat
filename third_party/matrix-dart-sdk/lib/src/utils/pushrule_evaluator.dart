@@ -225,6 +225,8 @@ class _OptimizedRules {
   List<_MemberCountCondition> memberCounts = [];
   List<String> notificationPermissions = [];
   bool matchDisplayname = false;
+  String? _cachedDisplayName; // ROOSTER
+  RegExp? _cachedDisplayNameRegex; // ROOSTER
   EvaluatedPushRuleAction actions = EvaluatedPushRuleAction();
 
   _OptimizedRules.fromRule(PushRule rule) {
@@ -281,11 +283,16 @@ class _OptimizedRules {
         return null;
       }
 
-      final regex = RegExp(
-        '(^|\\W)${RegExp.escape(displayName)}(\$|\\W)',
-        caseSensitive: false,
-      );
-      if (!regex.hasMatch(body)) {
+      // ROOSTER: cache compiled display-name RegExp instead of recompiling on
+      // every event match.
+      if (_cachedDisplayName != displayName) {
+        _cachedDisplayName = displayName;
+        _cachedDisplayNameRegex = RegExp(
+          '(^|\\W)${RegExp.escape(displayName)}(\$|\\W)',
+          caseSensitive: false,
+        );
+      }
+      if (!_cachedDisplayNameRegex!.hasMatch(body)) {
         return null;
       }
     }
@@ -384,7 +391,19 @@ class PushruleEvaluator {
   }
 
   EvaluatedPushRuleAction match(Event event) {
-    final memberCount = event.room.getParticipants([Membership.join]).length;
+    // ROOSTER: avoid allocating a User object for every room member via
+    // getParticipants([Membership.join]).length on every incoming event.
+    var memberCount = event.room.summary.mJoinedMemberCount;
+    if (memberCount == null) {
+      var count = 0;
+      final members = event.room.states[EventTypes.RoomMember];
+      if (members != null) {
+        for (final m in members.values) {
+          if (m.content['membership'] == 'join') count++;
+        }
+      }
+      memberCount = count;
+    }
     final displayName = event.room
         .unsafeGetUserFromMemoryOrFallback(event.room.client.userID!)
         .displayName;

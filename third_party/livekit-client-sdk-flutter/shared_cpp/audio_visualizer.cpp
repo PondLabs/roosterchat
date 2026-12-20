@@ -11,28 +11,42 @@ double CurrentTime() {
          1000.0;
 }
 
-int magnitudeIndex(std::vector<float> magnitudes, float frequency,
+// ROOSTER: pass magnitudes by const reference (was 3 full vector copies/frame).
+int magnitudeIndex(const std::vector<float> &magnitudes, float frequency,
                    float sampleRate) {
   return static_cast<int>(float(magnitudes.size()) * frequency / sampleRate /
                           2);
 }
 
-std::vector<float> computeBands(std::vector<float> magnitudes,
-                                float minFrequency, float maxFrequency,
-                                int bandsCount, float sampleRate) {
+void computeBandsInto(const std::vector<float> &magnitudes,
+                      float minFrequency, float maxFrequency, int bandsCount,
+                      float sampleRate, std::vector<float> &bandMagnitudes) {
   float actualMaxFrequency = std::min(sampleRate / 2, maxFrequency);
-  std::vector<float> bandMagnitudes(bandsCount, 0.0f);
+  bandMagnitudes.assign(bandsCount, 0.0f);
 
-  int magLowerRange = magnitudeIndex(magnitudes, minFrequency, sampleRate);
-  int magUpperRange =
-      magnitudeIndex(magnitudes, actualMaxFrequency, sampleRate);
+  int magSize = static_cast<int>(magnitudes.size());
+  if (magSize <= 0 || bandsCount <= 0) {
+    return;
+  }
+  int magLowerRange = std::max(
+      0, std::min(magSize - 1,
+                  magnitudeIndex(magnitudes, minFrequency, sampleRate)));
+  int magUpperRange = std::max(
+      magLowerRange,
+      std::min(magSize,
+               magnitudeIndex(magnitudes, actualMaxFrequency, sampleRate)));
   float ratio = float(magUpperRange - magLowerRange) / float(bandsCount);
 
   for (int i = 0; i < bandsCount; ++i) {
-    int magsStartIdx =
-        static_cast<int>(floorf(float(i) * ratio)) + magLowerRange;
-    int magsEndIdx =
-        static_cast<int>(floorf(float(i + 1) * ratio)) + magLowerRange;
+    int magsStartIdx = std::max(
+        0, std::min(magSize - 1,
+                    static_cast<int>(floorf(float(i) * ratio)) +
+                        magLowerRange));
+    int magsEndIdx = std::max(
+        magsStartIdx,
+        std::min(magSize,
+                 static_cast<int>(floorf(float(i + 1) * ratio)) +
+                     magLowerRange));
 
     int count = magsEndIdx - magsStartIdx;
     if (count > 0) {
@@ -45,8 +59,6 @@ std::vector<float> computeBands(std::vector<float> magnitudes,
       bandMagnitudes[i] = magnitudes[magsStartIdx];
     }
   }
-
-  return bandMagnitudes;
 }
 
 /// Centers the sorted bands by placing higher values in the middle.
@@ -79,23 +91,31 @@ AudioVisualizer::AudioVisualizer(int bands_count, bool is_centered,
       min_db_(min_db), max_db_(max_db),
       smoothing_time_constant_(smoothing_time_constant),
       bands_(bands_count, 0.0f),
+      magnitudes_(FFTProcessor::kDefaultFFTSize / 2, 0.0f),
+      raw_bands_(bands_count, 0.0f),
       fft_processor_(std::make_unique<FFTProcessor>(
           FFTProcessor::kDefaultFFTSize, smoothing_time_constant_)) {}
 
 AudioVisualizer::~AudioVisualizer() {}
 
+// ROOSTER: feed ring buffer without running FFT on throttled frames.
+void AudioVisualizer::WriteInput(const int16_t *audioData,
+                                 unsigned int numSamples) {
+  fft_processor_->WriteInput(audioData, numSamples);
+}
+
 bool AudioVisualizer::Process(const int16_t *audioData, unsigned int numSamples,
                               float sampleRate, std::vector<float> &output) {
 
   fft_processor_->WriteInput(audioData, numSamples);
-  std::vector<float> magnitudes(FFTProcessor::kDefaultFFTSize / 2, 0.0f);
-  fft_processor_->GetFloatFrequencyData(magnitudes, CurrentTime());
+  fft_processor_->GetFloatFrequencyData(magnitudes_, CurrentTime());
 
-  auto bands = computeBands(magnitudes, min_frequency_, max_frequency_,
-                            bands_count_, sampleRate);
+  computeBandsInto(magnitudes_, min_frequency_, max_frequency_, bands_count_,
+                   sampleRate, raw_bands_);
 
-  for (int i = 0; i < bands.size(); ++i) {
-    float db = 1.0f - (fmax(min_db_, fmin(max_db_, bands[i])) * -1.0f) / 100.0f;
+  for (size_t i = 0; i < raw_bands_.size(); ++i) {
+    float db =
+        1.0f - (fmax(min_db_, fmin(max_db_, raw_bands_[i])) * -1.0f) / 100.0f;
     db = std::sqrt(db);
     bands_[i] = db;
   }

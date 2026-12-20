@@ -61,6 +61,28 @@ class SyncTransportContinuity {
         left: json.tryGetList<String>('left')?.toSet(),
       );
 
+  SyncTransportContinuity clone() => SyncTransportContinuity(
+        transport: transport,
+        legacySince: legacySince,
+        pos: pos,
+        toDeviceSince: toDeviceSince,
+        toDevice: Set<String>.of(toDevice),
+        changed: Set<String>.of(changed),
+        left: Set<String>.of(left),
+      );
+
+  bool sameAs(SyncTransportContinuity other) =>
+      transport == other.transport &&
+      legacySince == other.legacySince &&
+      pos == other.pos &&
+      toDeviceSince == other.toDeviceSince &&
+      _setEquals(toDevice, other.toDevice) &&
+      _setEquals(changed, other.changed) &&
+      _setEquals(left, other.left);
+
+  static bool _setEquals(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
   Map<String, Object?> toJson() => {
         if (transport != null) 'transport': transport!.name,
         if (legacySince != null) 'legacy_since': legacySince,

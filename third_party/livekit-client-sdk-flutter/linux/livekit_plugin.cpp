@@ -27,6 +27,7 @@
 #include <flutter_webrtc/flutter_web_r_t_c_plugin.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <iomanip>
 #include <map>
@@ -110,12 +111,23 @@ public:
     if (!on_listen_called_) {
       return;
     }
-    std::vector<float> bands;
+    // ROOSTER: throttle FFT analysis and EventChannel posts to ~10 Hz (100 ms)
+    // instead of firing on every 10 ms WebRTC audio frame per participant.
+    const auto now = std::chrono::steady_clock::now();
+    if (has_last_emit_ &&
+        now - last_emit_ < std::chrono::milliseconds(100)) {
+      audio_visualizer_->WriteInput((const int16_t *)audio_data,
+                                    (unsigned int)number_of_frames);
+      return;
+    }
     if (audio_visualizer_->Process((const int16_t *)audio_data,
                                    (unsigned int)number_of_frames,
-                                   float(sample_rate), bands)) {
+                                   float(sample_rate), bands_scratch_)) {
+      has_last_emit_ = true;
+      last_emit_ = now;
       // Post the processed data to the event sink
-      EncodableList bands_list = EncodableList(bands.begin(), bands.end());
+      EncodableList bands_list =
+          EncodableList(bands_scratch_.begin(), bands_scratch_.end());
       Success(EncodableValue(bands_list));
     }
   }
@@ -158,6 +170,10 @@ private:
   libwebrtc::scoped_refptr<libwebrtc::RTCMediaTrack> media_track_;
   bool is_centered_ = false;
   int bar_count_ = 7;
+  // ROOSTER: throttling state and scratch buffer for VisualizerSink::OnData.
+  std::vector<float> bands_scratch_;
+  std::chrono::steady_clock::time_point last_emit_{};
+  bool has_last_emit_ = false;
 };
 
 class LiveKitPlugin : public flutter::Plugin {

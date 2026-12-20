@@ -37,9 +37,11 @@ class _FilePreviewState extends State<FilePreview> {
     if (widget.mimeType != null) {
       if (Mime.displayableImageTypes.contains(widget.mimeType)) {
         if (widget.data != null) {
-          image = Image.memory(widget.data!).image;
+          image =
+              ResizeImage.resizeIfNeeded(null, 1440, MemoryImage(widget.data!));
         } else {
-          image = Image.file(File(widget.path!)).image;
+          image = ResizeImage.resizeIfNeeded(
+              null, 1440, FileImage(File(widget.path!)));
         }
       } else if (Mime.isText(widget.mimeType!) && widget.data != null) {
         text = utf8.decode(widget.data!);

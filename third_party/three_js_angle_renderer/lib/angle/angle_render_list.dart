@@ -11,22 +11,22 @@ class RenderItem {
   double z = 0;
   Map<String, dynamic>? group;
 
-  void dispose(){
+  void dispose() {
     material?.dispose();
     object?.dispose();
     geometry?.dispose();
   }
-  RenderItem({
-    this.id = 0,
-    this.object,
-    this.geometry,
-    this.material,
-    this.program,
-    this.groupOrder = 0,
-    this.renderOrder = 0,
-    this.z = 0,
-    this.group
-  });
+
+  RenderItem(
+      {this.id = 0,
+      this.object,
+      this.geometry,
+      this.material,
+      this.program,
+      this.groupOrder = 0,
+      this.renderOrder = 0,
+      this.z = 0,
+      this.group});
   RenderItem.fromMap(Map<String, dynamic> json) {
     if (json["id"] != null) {
       id = json["id"];
@@ -78,44 +78,31 @@ class AngleRenderList {
     transparent.clear();
   }
 
-  void dispose(){
-    for(final key in renderItems.keys){
+  void dispose() {
+    for (final key in renderItems.keys) {
       renderItems[key]?.dispose();
     }
-    for(final o in opaque){
+    for (final o in opaque) {
       o.dispose();
     }
-    for(final t in transmissive){
+    for (final t in transmissive) {
       t.dispose();
     }
-    for(final t in transparent){
+    for (final t in transparent) {
       t.dispose();
     }
   }
 
   RenderItem getNextRenderItem(
-    Object3D object, 
-    BufferGeometry? geometry, 
-    Material? material, 
-    int groupOrder, 
-    double z,
-    Map<String, dynamic>? group
-  ) {
+      Object3D object,
+      BufferGeometry? geometry,
+      Material? material,
+      int groupOrder,
+      double z,
+      Map<String, dynamic>? group) {
     RenderItem? renderItem = renderItems[renderItemsIndex];
 
     if (renderItem == null) {
-      renderItem = RenderItem.fromMap({
-        "id": object.id,
-        "object": object,
-        "geometry": geometry,
-        "material": material,
-        "groupOrder": groupOrder,
-        "renderOrder": object.renderOrder,
-        "z": z,
-        "group": group
-      });
-    } 
-    else {
       renderItem = RenderItem(
         id: object.id,
         object: object,
@@ -124,43 +111,56 @@ class AngleRenderList {
         groupOrder: groupOrder,
         renderOrder: object.renderOrder,
         z: z,
-        group: group
+        group: group,
       );
+      renderItems[renderItemsIndex] = renderItem;
+    } else {
+      // ROOSTER: reuse the pooled RenderItem in place instead of allocating
+      // a fresh instance on every mesh every frame.
+      renderItem
+        ..id = object.id
+        ..object = object
+        ..geometry = geometry
+        ..material = material
+        ..program = null
+        ..groupOrder = groupOrder
+        ..renderOrder = object.renderOrder
+        ..z = z
+        ..group = group;
     }
-    
-    renderItems[renderItemsIndex] = renderItem;
+
     renderItemsIndex++;
 
     return renderItem;
   }
 
-  void push(Object3D object, BufferGeometry geometry, Material material, int groupOrder, double z, Map<String, dynamic>? group) {
-    final renderItem = getNextRenderItem(object, geometry, material, groupOrder, z, group);
+  void push(Object3D object, BufferGeometry geometry, Material material,
+      int groupOrder, double z, Map<String, dynamic>? group) {
+    final renderItem =
+        getNextRenderItem(object, geometry, material, groupOrder, z, group);
 
     if (material.transmission > 0.0) {
       transmissive.add(renderItem);
-    } 
-    else {
+    } else {
       if (material.transparent) {
         transparent.add(renderItem);
-      } 
-      else {
+      } else {
         opaque.add(renderItem);
       }
     }
   }
 
-  void unshift(Object3D object, BufferGeometry? geometry, Material? material, int groupOrder, double z, Map<String, dynamic>? group) {
-    final renderItem = getNextRenderItem(object, geometry, material, groupOrder, z, group);
-    
+  void unshift(Object3D object, BufferGeometry? geometry, Material? material,
+      int groupOrder, double z, Map<String, dynamic>? group) {
+    final renderItem =
+        getNextRenderItem(object, geometry, material, groupOrder, z, group);
+
     if ((material?.transmission ?? 0) > 0.0) {
       transmissive.insert(0, renderItem);
-    } 
-    else {
+    } else {
       if (material?.transparent == true) {
         transparent.insert(0, renderItem);
-      } 
-      else {
+      } else {
         opaque.insert(0, renderItem);
       }
     }

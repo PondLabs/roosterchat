@@ -287,7 +287,9 @@ class LatestReceiptState {
     // set the latest receipt to the one furthest down in the timeline, or if we don't know that, the newest ts.
     if (updatedTimelines.isEmpty) return;
 
-    final eventOrder = await room.client.database.getEventIdList(room);
+    // ROOSTER: only query the room's event order from DB when a timeline
+    // actually has distinct non-null own private & public receipts to compare.
+    List<String>? eventOrder;
 
     for (final timeline in updatedTimelines) {
       if (timeline.ownPrivate?.eventId == timeline.ownPublic?.eventId) {
@@ -305,6 +307,7 @@ class LatestReceiptState {
       } else if (public == null) {
         timeline.latestOwnReceipt = private;
       } else {
+        eventOrder ??= await room.client.database.getEventIdList(room);
         final privatePos = eventOrder.indexOf(private.eventId);
         final publicPos = eventOrder.indexOf(public.eventId);
 

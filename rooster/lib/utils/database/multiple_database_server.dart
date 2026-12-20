@@ -41,8 +41,9 @@ final class MultiDatabaseServer {
         name,
         () {
           return DriftIsolate.inCurrent(
-              serialize: true,
-              // obviously you can pass a path instead of a name and use that to open the right NativeDatabase
+              // Auto-detect serialization per client: same isolate group uses
+              // zero-copy transfer; cross-engine Android background isolates
+              // negotiate serialization automatically.
               () => setupNativeDatabase(File(name), readOnly: readOnly));
         },
       );
@@ -85,6 +86,6 @@ class DatabaseIsolate {
     connectToServer!.send([databaseName, response.sendPort, readOnly]);
 
     final connectPort = await response.first as SendPort;
-    return DriftIsolate.fromConnectPort(connectPort, serialize: true).connect();
+    return DriftIsolate.fromConnectPort(connectPort).connect();
   }
 }

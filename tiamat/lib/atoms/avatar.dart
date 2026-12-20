@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:tiamat/utils.dart';
 import 'package:widgetbook_annotation/widgetbook_annotation.dart';
 
 @UseCase(name: 'Default', type: Avatar)
@@ -102,6 +101,8 @@ class Avatar extends StatelessWidget {
     }
 
     if (image != null) {
+      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+      final cachePx = (radius * 2 * dpr).round().clamp(16, 512);
       return SizedBox(
         width: radius * 2,
         height: radius * 2,
@@ -112,12 +113,18 @@ class Avatar extends StatelessWidget {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(radius / 1.25),
-              child: FadeInImage(
-                placeholder: transparentImage.image,
-                fadeInDuration: Durations.short2,
-                image: image!,
+              child: Image(
+                image: ResizeImage.resizeIfNeeded(cachePx, cachePx, image!),
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.medium,
+                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded) return child;
+                  return AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: Durations.short2,
+                    child: child,
+                  );
+                },
               ),
             )),
       );

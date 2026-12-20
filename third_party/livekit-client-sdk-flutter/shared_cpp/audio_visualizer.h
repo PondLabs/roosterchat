@@ -26,6 +26,9 @@ public:
 
   ~AudioVisualizer();
 
+  // ROOSTER: allow callers to feed PCM between throttled FFT updates.
+  void WriteInput(const int16_t *audioData, unsigned int numSamples);
+
   bool Process(const int16_t *audioData, unsigned int numSamples,
                float sampleRate, std::vector<float> &output);
 
@@ -38,6 +41,9 @@ private:
   float max_db_;
   double smoothing_time_constant_;
   std::vector<float> bands_;
+  // ROOSTER: reusable scratch buffers to avoid per-frame allocations.
+  std::vector<float> magnitudes_;
+  std::vector<float> raw_bands_;
   std::unique_ptr<FFTProcessor> fft_processor_;
 };
 

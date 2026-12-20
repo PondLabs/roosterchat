@@ -273,6 +273,33 @@ class _ExpandableCodeBlockState extends State<ExpandableCodeBlock> {
         ? (lines.sublist(0, 5).join("\n"))
         : widget.text;
 
+    Widget codeScrollView = Scrollbar(
+      controller: controller,
+      child: SingleChildScrollView(
+        controller: controller,
+        scrollDirection: Axis.horizontal,
+        child: Codeblock(
+          text: text,
+          clipboardText: widget.text,
+          language: widget.language,
+        ),
+      ),
+    );
+    if (canExpand && !expanded) {
+      codeScrollView = ShaderMask(
+        shaderCallback: (rect) {
+          return const LinearGradient(
+            end: Alignment.centerLeft,
+            begin: Alignment.bottomLeft,
+            colors: [Colors.purple, Colors.transparent],
+            stops: [0.0, 1.0],
+          ).createShader(rect);
+        },
+        blendMode: BlendMode.dstOut,
+        child: codeScrollView,
+      );
+    }
+
     return ClipRRect(
       borderRadius: BorderRadiusGeometry.circular(8),
       child: Container(
@@ -285,32 +312,7 @@ class _ExpandableCodeBlockState extends State<ExpandableCodeBlock> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShaderMask(
-              shaderCallback: (rect) {
-                return const LinearGradient(
-                  end: Alignment.centerLeft,
-                  begin: Alignment.bottomLeft,
-                  colors: [Colors.purple, Colors.transparent],
-                  stops: [0.0, 1.0],
-                ).createShader(rect);
-              },
-              blendMode:
-                  (canExpand && !expanded) ? BlendMode.dstOut : BlendMode.dst,
-              child: Container(
-                child: Scrollbar(
-                  controller: controller,
-                  child: SingleChildScrollView(
-                    controller: controller,
-                    scrollDirection: Axis.horizontal,
-                    child: Codeblock(
-                      text: text,
-                      clipboardText: widget.text,
-                      language: widget.language,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            codeScrollView,
             if (canExpand)
               Material(
                 color: Theme.of(context).colorScheme.surfaceContainerLow,

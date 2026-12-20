@@ -50,16 +50,31 @@ class _ExpandingDropTargetState<T extends Object>
   @override
   void didUpdateWidget(covariant ExpandingDropTarget<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    updatePosition();
+    if (oldWidget.position != widget.position) {
+      updatePosition();
+    }
   }
 
   void updatePosition() {
+    if (!mounted) return;
+    if (widget.position == null) {
+      if (dragPosition != null || distance != null) {
+        setState(() {
+          dragPosition = null;
+          distance = null;
+        });
+      }
+      return;
+    }
+
     RenderBox? box = key.currentContext?.findRenderObject() as RenderBox?;
 
     var position = box?.localToGlobal(Offset.zero);
 
     if (position == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => updatePosition());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) updatePosition();
+      });
       return;
     }
 

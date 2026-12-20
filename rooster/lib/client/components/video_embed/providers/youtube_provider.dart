@@ -14,6 +14,11 @@ class YouTubeProvider implements VideoProvider {
 
   final http.Client? _defaultHttpClient;
 
+  /// Cached oEmbed metadata by video id so preview + playback resolve and
+  /// repeated links share a single request.
+  final Map<String, Future<Map<String, dynamic>?>> _oembedCache = {};
+  static const int _maxOembedCacheEntries = 200;
+
   @override
   String get id => 'youtube';
 
@@ -101,32 +106,59 @@ class YouTubeProvider implements VideoProvider {
           )
         : null;
 
-    final httpClient = client ?? _defaultHttpClient ?? http.Client();
-    final shouldCloseClient = client == null && _defaultHttpClient == null;
-
     String? title;
     String? author;
     String? thumbnailUrl;
 
-    try {
-      final oembedUrl = Uri.https('www.youtube.com', '/oembed', {
-        'url': 'https://www.youtube.com/watch?v=$videoId',
-        'format': 'json',
+    Future<Map<String, dynamic>?> fetchOembed() async {
+      final httpClient = client ?? _defaultHttpClient ?? http.Client();
+      final shouldCloseClient = client == null && _defaultHttpClient == null;
+      try {
+        final oembedUrl = Uri.https('www.youtube.com', '/oembed', {
+          'url': 'https://www.youtube.com/watch?v=$videoId',
+          'format': 'json',
+        });
+        final response =
+            await httpClient.get(oembedUrl).timeout(const Duration(seconds: 4));
+        if (response.statusCode == 200) {
+          return jsonDecode(response.body) as Map<String, dynamic>;
+        }
+      } catch (_) {
+        // Fallback below
+      } finally {
+        if (shouldCloseClient) {
+          httpClient.close();
+        }
+      }
+      return null;
+    }
+
+    // Only reuse cached oEmbed metadata when no custom per-call client was
+    // injected (tests may pass different MockClients for the same videoId).
+    final Future<Map<String, dynamic>?> dataFuture;
+    if (client == null) {
+      if (_oembedCache.length >= _maxOembedCacheEntries &&
+          !_oembedCache.containsKey(videoId)) {
+        _oembedCache.remove(_oembedCache.keys.first);
+      }
+      dataFuture = _oembedCache.putIfAbsent(videoId, () {
+        final f = fetchOembed();
+        f.then((value) {
+          if (value == null && identical(_oembedCache[videoId], f)) {
+            _oembedCache.remove(videoId);
+          }
+        });
+        return f;
       });
-      final response =
-          await httpClient.get(oembedUrl).timeout(const Duration(seconds: 4));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        title = data['title'] as String?;
-        author = data['author_name'] as String?;
-        thumbnailUrl = data['thumbnail_url'] as String?;
-      }
-    } catch (_) {
-      // Fallback below
-    } finally {
-      if (shouldCloseClient) {
-        httpClient.close();
-      }
+    } else {
+      dataFuture = fetchOembed();
+    }
+
+    final data = await dataFuture;
+    if (data != null) {
+      title = data['title'] as String?;
+      author = data['author_name'] as String?;
+      thumbnailUrl = data['thumbnail_url'] as String?;
     }
 
     thumbnailUrl ??= 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';

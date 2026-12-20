@@ -255,7 +255,10 @@ class Box<V> {
     getAllValuesRequest.onsuccess = (Event event) {
       final values = getAllValuesRequest.result.dartify() as List;
       for (int i = 0; i < values.length; i++) {
-        map[keys[i]] = _fromValue(values[i]) as V;
+        final v = _fromValue(values[i]) as V;
+        map[keys[i]] = v;
+        // ROOSTER: populate quick-access cache so subsequent get() calls hit RAM.
+        _quickAccessCache[keys[i]] = v;
       }
       getAllValuesCompleter.complete();
     }.toJS;
@@ -287,35 +290,42 @@ class Box<V> {
   }
 
   Future<List<V?>> getAll(List<String> keys, [IDBTransaction? txn]) async {
-    if (keys.every((key) => _quickAccessCache.containsKey(key))) {
-      return keys.map((key) => _quickAccessCache[key]).toList();
+    // ROOSTER: only read keys missing from _quickAccessCache instead of
+    // re-fetching every key in the batch when one key misses.
+    final missingKeys = <String>[];
+    for (final key in keys) {
+      if (!_quickAccessCache.containsKey(key)) {
+        missingKeys.add(key);
+      }
     }
-    txn ??= boxCollection._db.transaction(name.toJS, 'readonly');
-    final store = txn.objectStore(name);
-    final list = await Future.wait(
-      keys.map((key) async {
-        final getObjectRequest = store.get(key.toJS);
-        final getObjectCompleter = Completer();
-        getObjectRequest.onerror = (Event event) {
-          Logs().e(
-            '[IndexedDBBox] [getAll] Error at key $key - ${getObjectRequest.error?.toString()}',
-          );
-          getObjectCompleter.completeError(
-            '[IndexedDBBox] [getAll] Error at key $key - ${getObjectRequest.error?.toString()}'
-                .toJS,
-          );
-        }.toJS;
-        getObjectRequest.onsuccess = (Event event) {
-          getObjectCompleter.complete();
-        }.toJS;
-        await getObjectCompleter.future;
-        return _fromValue(getObjectRequest.result?.dartify());
-      }),
-    );
-    for (var i = 0; i < keys.length; i++) {
-      _quickAccessCache[keys[i]] = list[i];
+    if (missingKeys.isNotEmpty) {
+      txn ??= boxCollection._db.transaction(name.toJS, 'readonly');
+      final store = txn.objectStore(name);
+      final fetched = await Future.wait(
+        missingKeys.map((key) async {
+          final getObjectRequest = store.get(key.toJS);
+          final getObjectCompleter = Completer();
+          getObjectRequest.onerror = (Event event) {
+            Logs().e(
+              '[IndexedDBBox] [getAll] Error at key $key - ${getObjectRequest.error?.toString()}',
+            );
+            getObjectCompleter.completeError(
+              '[IndexedDBBox] [getAll] Error at key $key - ${getObjectRequest.error?.toString()}'
+                  .toJS,
+            );
+          }.toJS;
+          getObjectRequest.onsuccess = (Event event) {
+            getObjectCompleter.complete();
+          }.toJS;
+          await getObjectCompleter.future;
+          return _fromValue(getObjectRequest.result?.dartify());
+        }),
+      );
+      for (var i = 0; i < missingKeys.length; i++) {
+        _quickAccessCache[missingKeys[i]] = fetched[i];
+      }
     }
-    return list;
+    return keys.map((key) => _quickAccessCache[key]).toList();
   }
 
   Future<void> put(String key, V val, [IDBTransaction? txn]) async {
@@ -392,7 +402,9 @@ class Box<V> {
 
     txn ??= boxCollection._db.transaction(name.toJS, 'readwrite');
     final store = txn.objectStore(name);
-    for (final key in keys) {
+    // ROOSTER: pipeline all deletes concurrently on the single IDBTransaction
+    // instead of awaiting each key sequentially.
+    await Future.wait(keys.map((key) async {
       final deleteRequest = store.delete(key.toJS);
       final deleteCompleter = Completer();
       deleteRequest.onerror = (Event event) {
@@ -410,7 +422,7 @@ class Box<V> {
       await deleteCompleter.future;
       _quickAccessCache[key] = null;
       _quickAccessCachedKeys?.remove(key);
-    }
+    }));
     return;
   }
 

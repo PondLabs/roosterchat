@@ -763,19 +763,26 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     List<String> events,
     Room room,
   ) async {
+    // ROOSTER: batch read with getAll instead of opening one IndexedDB
+    // transaction per state key in a sequential loop.
+    final excluded = events.toSet();
     final keys = (await _nonPreloadRoomStateBox.getAllKeys()).where((key) {
       final tuple = TupleKey.fromString(key);
-      return tuple.parts.first == room.id && !events.contains(tuple.parts[1]);
-    });
+      return tuple.parts.first == room.id && !excluded.contains(tuple.parts[1]);
+    }).toList();
+    if (keys.isEmpty) return [];
 
+    final raws = await _nonPreloadRoomStateBox.getAll(keys);
     final unimportantEvents = <Event>[];
-    for (final key in keys) {
-      final raw = await _nonPreloadRoomStateBox.get(key);
+    for (final raw in raws) {
       if (raw == null) continue;
-      unimportantEvents.add(Event.fromJson(copyMap(raw), room));
+      final event = Event.fromJson(copyMap(raw), room);
+      if (event.stateKey != null) {
+        unimportantEvents.add(event);
+      }
     }
 
-    return unimportantEvents.where((event) => event.stateKey != null).toList();
+    return unimportantEvents;
   }
 
   @override
@@ -799,44 +806,27 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
         final userDeviceKeys = await _userDeviceKeysBox.getAllValues();
         final userCrossSigningKeys =
             await _userCrossSigningKeysBox.getAllValues();
+        // ROOSTER: pre-group by userId once in O(D + C) instead of parsing
+        // every TupleKey for every user in O(U * (D + C)).
+        final devicesByUser = <String, List<Map<String, dynamic>>>{};
+        for (final entry in userDeviceKeys.entries) {
+          final userId = TupleKey.fromString(entry.key).parts.first;
+          (devicesByUser[userId] ??= []).add(copyMap(entry.value));
+        }
+        final crossSigningByUser = <String, List<Map<String, dynamic>>>{};
+        for (final entry in userCrossSigningKeys.entries) {
+          final userId = TupleKey.fromString(entry.key).parts.first;
+          (crossSigningByUser[userId] ??= []).add(copyMap(entry.value));
+        }
         for (final userId in deviceKeysOutdated.keys) {
-          final deviceKeysBoxKeys = userDeviceKeys.keys.where((tuple) {
-            final tupleKey = TupleKey.fromString(tuple);
-            return tupleKey.parts.first == userId;
-          });
-          final crossSigningKeysBoxKeys =
-              userCrossSigningKeys.keys.where((tuple) {
-            final tupleKey = TupleKey.fromString(tuple);
-            return tupleKey.parts.first == userId;
-          });
-          final childEntries = deviceKeysBoxKeys.map(
-            (key) {
-              final userDeviceKey = userDeviceKeys[key];
-              if (userDeviceKey == null) return null;
-              return copyMap(userDeviceKey);
-            },
-          );
-          final crossSigningEntries = crossSigningKeysBoxKeys.map(
-            (key) {
-              final crossSigningKey = userCrossSigningKeys[key];
-              if (crossSigningKey == null) return null;
-              return copyMap(crossSigningKey);
-            },
-          );
           res[userId] = DeviceKeysList.fromDbJson(
             {
               'client_id': client.id,
               'user_id': userId,
               'outdated': deviceKeysOutdated[userId],
             },
-            childEntries
-                .where((c) => c != null)
-                .toList()
-                .cast<Map<String, dynamic>>(),
-            crossSigningEntries
-                .where((c) => c != null)
-                .toList()
-                .cast<Map<String, dynamic>>(),
+            devicesByUser[userId] ?? const [],
+            crossSigningByUser[userId] ?? const [],
             client,
           );
         }

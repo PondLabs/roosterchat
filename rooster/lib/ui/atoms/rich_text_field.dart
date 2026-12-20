@@ -23,6 +23,14 @@ class RichTextEditingController extends TextEditingController {
   final Room? room;
   final Client? client;
 
+  String? _cachedText;
+  TextStyle? _cachedStyle;
+  Color? _cachedPrimaryColor;
+  TextSpan? _cachedSpan;
+
+  static final RegExp _richSyntaxTrigger =
+      RegExp(r'[*_`~|#@:\[>\\\n]|https?://');
+
   @override
   TextSpan buildTextSpan(
       {required BuildContext context,
@@ -32,6 +40,26 @@ class RichTextEditingController extends TextEditingController {
   }
 
   TextSpan build(String text, BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium!;
+    final primaryColor = theme.colorScheme.primary;
+
+    if (_cachedSpan != null &&
+        _cachedText == text &&
+        _cachedStyle == style &&
+        _cachedPrimaryColor == primaryColor) {
+      return _cachedSpan!;
+    }
+
+    if (text.isEmpty || !_richSyntaxTrigger.hasMatch(text)) {
+      final span = TextSpan(text: text, style: style);
+      _cachedText = text;
+      _cachedStyle = style;
+      _cachedPrimaryColor = primaryColor;
+      _cachedSpan = span;
+      return span;
+    }
+
     var roomEmoticons = room?.getComponent<MatrixRoomEmoticonComponent>();
     var clientEmoticons = client?.getComponent<MatrixEmoticonComponent>();
     var doc = md.Document(
@@ -56,7 +84,6 @@ class RichTextEditingController extends TextEditingController {
     }
 
     var children = <TextSpan>[];
-    var style = Theme.of(context).textTheme.bodyMedium!;
 
     int currentIndex = 0;
 
@@ -69,7 +96,12 @@ class RichTextEditingController extends TextEditingController {
       children.add(TextSpan(text: text.substring(currentIndex), style: style));
     }
 
-    return TextSpan(children: children);
+    final span = TextSpan(children: children);
+    _cachedText = text;
+    _cachedStyle = style;
+    _cachedPrimaryColor = primaryColor;
+    _cachedSpan = span;
+    return span;
   }
 
   int handleNode(BuildContext context, int currentIndex, String text,

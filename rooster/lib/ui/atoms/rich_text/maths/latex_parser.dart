@@ -234,6 +234,16 @@ class LatexParser {
     _position++;
   }
 
+  static bool _isDigitOrDot(String ch) {
+    final c = ch.codeUnitAt(0);
+    return (c >= 0x30 && c <= 0x39) || c == 0x2E;
+  }
+
+  static bool _isAsciiLetter(String ch) {
+    final c = ch.codeUnitAt(0);
+    return (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
+  }
+
   /// With [single], a number is one digit: `\frac12` is 1 over 2.
   MathNode _parseAtom({bool single = false}) {
     final character = _peek;
@@ -243,14 +253,14 @@ class LatexParser {
       return const MathRow([]); // A script with no base, as LaTeX allows.
     }
     _position++;
-    if (RegExp(r'[0-9.]').hasMatch(character)) {
+    if (_isDigitOrDot(character)) {
       final buffer = StringBuffer(character);
-      while (!single && !_atEnd && RegExp(r'[0-9.]').hasMatch(_peek)) {
+      while (!single && !_atEnd && _isDigitOrDot(_peek)) {
         buffer.write(_source[_position++]);
       }
       return MathSymbol(buffer.toString(), MathSymbolKind.number);
     }
-    if (RegExp(r'[A-Za-z]').hasMatch(character)) {
+    if (_isAsciiLetter(character)) {
       return MathSymbol(character, MathSymbolKind.variable);
     }
     switch (character) {
@@ -278,7 +288,7 @@ class LatexParser {
     _position++; // backslash
     if (_atEnd) throw const LatexParseException('lone backslash');
     final start = _position;
-    while (!_atEnd && RegExp(r'[A-Za-z]').hasMatch(_peek)) {
+    while (!_atEnd && _isAsciiLetter(_peek)) {
       _position++;
     }
     if (_position == start) _position++; // A one character command: \, \{

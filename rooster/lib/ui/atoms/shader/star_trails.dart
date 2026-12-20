@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 class StarTrailsBackground extends StatefulWidget {
   const StarTrailsBackground({super.key, this.child});
@@ -11,12 +11,14 @@ class StarTrailsBackground extends StatefulWidget {
   State<StarTrailsBackground> createState() => _StarTrailsBackgroundState();
 }
 
-class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
+class _StarTrailsBackgroundState extends State<StarTrailsBackground>
+    with SingleTickerProviderStateMixin {
   static bool loadingShader = false;
   static FragmentShader? shader;
-  late Timer timer;
-  double delta = 0;
-  bool animate = true;
+  final ValueNotifier<double> _time = ValueNotifier<double>(0);
+  late final Ticker _ticker;
+  Duration? _lastElapsed;
+  int _slowFrames = 0;
 
   void loadShader() async {
     loadingShader = true;
@@ -41,24 +43,33 @@ class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
       loadShader();
     }
 
-    WidgetsBinding.instance.addPostFrameCallback(update);
-
-    timer = Timer.periodic(const Duration(milliseconds: 16), frameTimer);
+    // Drive the shader via vsync Ticker + CustomPaint(repaint: _time) instead
+    // of Timer.periodic(16ms) + setState(), avoiding rebuilding widget.child
+    // 60 times/second.
+    _ticker = createTicker(_onTick)..start();
   }
 
-  void frameTimer(Timer timer) {
-    if (animate) {
-      setState(() {
-        delta += 1 / 60;
-      });
-    } else {
-      timer.cancel();
+  void _onTick(Duration elapsed) {
+    final prev = _lastElapsed;
+    _lastElapsed = elapsed;
+    if (prev != null) {
+      final diffMs = (elapsed - prev).inMilliseconds;
+      if (diffMs > 34) {
+        _slowFrames += 1;
+        if (_slowFrames > 10) {
+          print("Disabling splash animation due to poor performance");
+          _ticker.stop();
+          return;
+        }
+      }
     }
+    _time.value = elapsed.inMicroseconds / 1000000.0 * 0.3;
   }
 
   @override
   void dispose() {
-    timer.cancel();
+    _ticker.dispose();
+    _time.dispose();
     super.dispose();
   }
 
@@ -67,59 +78,34 @@ class _StarTrailsBackgroundState extends State<StarTrailsBackground> {
     if (shader == null) {
       return const Center(child: CircularProgressIndicator());
     } else {
-      return CustomPaint(
-        painter: StarTrailsPainter(shader!, delta * .3),
-        child: Container(
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: StarTrailsPainter(shader!, _time),
           child: widget.child,
         ),
       );
-    }
-  }
-
-  Duration? previous;
-  int slowFrames = 0;
-  void update(Duration timeStamp) {
-    if (previous != null) {
-      var diff = timeStamp - previous!;
-      var fps = 1000 / diff.inMilliseconds;
-
-      if (fps < 30) {
-        slowFrames += 1;
-      }
-
-      if (slowFrames > 10) {
-        print("Disabling splash animation due to poor performance");
-        animate = false;
-      }
-    }
-
-    if (animate) {
-      previous = timeStamp;
-      if (mounted) {
-        WidgetsBinding.instance.addPostFrameCallback(update);
-      }
     }
   }
 }
 
 class StarTrailsPainter extends CustomPainter {
   final FragmentShader shader;
-  final double time;
+  final ValueNotifier<double> time;
+  final Paint _paint = Paint();
 
-  const StarTrailsPainter(this.shader, this.time);
+  StarTrailsPainter(this.shader, this.time) : super(repaint: time);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
-    shader.setFloat(2, (time * 0.3) + 10);
+    shader.setFloat(2, (time.value * 0.3) + 10);
 
-    paint.shader = shader;
-    canvas.drawRect(Offset.zero & size, paint);
+    _paint.shader = shader;
+    canvas.drawRect(Offset.zero & size, _paint);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant StarTrailsPainter oldDelegate) =>
+      oldDelegate.shader != shader || oldDelegate.time != time;
 }

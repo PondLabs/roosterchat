@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:rooster/utils/network/keep_alive_client.dart';
 
 import 'providers/generic_video_provider.dart';
 import 'providers/instagram_provider.dart';
@@ -11,16 +12,22 @@ import 'video_provider.dart';
 class CompositeVideoProvider {
   final List<VideoProvider> _providers;
 
-  CompositeVideoProvider({List<VideoProvider>? providers})
-      : _providers = providers ??
+  static final http.Client _sharedHttpClient =
+      keepAliveHttpClient(const Duration(seconds: 60));
+
+  CompositeVideoProvider({
+    List<VideoProvider>? providers,
+    http.Client? httpClient,
+  }) : _providers = providers ??
             [
-              YouTubeProvider(),
-              TwitterProvider(),
-              InstagramProvider(),
+              YouTubeProvider(httpClient: httpClient),
+              TwitterProvider(httpClient: httpClient),
+              InstagramProvider(httpClient: httpClient),
               GenericVideoProvider(),
             ];
 
-  static final CompositeVideoProvider instance = CompositeVideoProvider();
+  static final CompositeVideoProvider instance =
+      CompositeVideoProvider(httpClient: _sharedHttpClient);
 
   List<VideoProvider> get providers => List.unmodifiable(_providers);
 

@@ -32,6 +32,7 @@ extension BenchmarkUtils on MatrixClient {
       'sender': _userId,
       'content': {'display_name': 'Benchy', 'membership': 'join'}
     }, mxRoom));
+    mxRoom.partial = false;
 
     var room = MatrixRoom(this, mxRoom, getMatrixClient());
     rooms.add(room);

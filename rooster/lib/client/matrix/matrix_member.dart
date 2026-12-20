@@ -10,14 +10,29 @@ class MatrixMember implements Member {
   matrix.User matrixUser;
   MatrixClient client;
 
+  // Cache MatrixMxcImage per avatarUrl so repeated reads of .avatar do not
+  // allocate a new provider and StreamController on every widget build.
+  Uri? _cachedAvatarUrl;
+  ImageProvider<Object>? _cachedAvatar;
+
   @override
-  ImageProvider<Object>? get avatar => matrixUser.avatarUrl != null
-      ? MatrixMxcImage(matrixUser.avatarUrl!, client.matrixClient,
-          doThumbnail: true,
-          autoLoadFullRes: false,
-          doFullres: false,
-          thumbnailHeight: 86)
-      : null;
+  ImageProvider<Object>? get avatar {
+    final url = matrixUser.avatarUrl;
+    if (url == null) {
+      _cachedAvatarUrl = null;
+      _cachedAvatar = null;
+      return null;
+    }
+    if (_cachedAvatarUrl == url && _cachedAvatar != null) {
+      return _cachedAvatar;
+    }
+    _cachedAvatarUrl = url;
+    return _cachedAvatar = MatrixMxcImage(url, client.matrixClient,
+        doThumbnail: true,
+        autoLoadFullRes: false,
+        doFullres: false,
+        thumbnailHeight: 86);
+  }
 
   @override
   String? get detail => matrixUser.id.domain;
@@ -60,8 +75,7 @@ class MatrixMember implements Member {
     for (int i = 0; i < userId.length; i++) {
       var chr = userId.codeUnitAt(i);
       hash = ((hash << 5) - hash) + chr;
-      hash |= 0;
-      hash = BigInt.from(hash).toSigned(32).toInt();
+      hash = hash.toSigned(32);
     }
 
     var index = hash.abs() % 8;

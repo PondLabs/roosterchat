@@ -229,15 +229,9 @@ class _EmojiPickerState extends State<EmojiPicker> {
     return Expanded(
         key: key,
         child: LayoutBuilder(builder: (context, constraints) {
-          var count = math.max(1, (constraints.maxWidth / widget.size).toInt());
-          if (count != crossAxisCount) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              setState(() {
-                crossAxisCount = count;
-              });
-            });
-          }
+          final count =
+              math.max(1, (constraints.maxWidth / widget.size).toInt());
+          crossAxisCount = count;
 
           return Scrollbar(
             controller: controller,
@@ -282,7 +276,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
                 if (searchResults?.isNotEmpty == true)
                   SliverGrid.builder(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount),
+                        crossAxisCount: count),
                     itemCount: searchResults!.length,
                     itemBuilder: (context, index) {
                       var emote = searchResults![index].emoticon;
@@ -290,33 +284,36 @@ class _EmojiPickerState extends State<EmojiPicker> {
                     },
                   ),
                 if (searchResults == null)
-                  for (var pack in widget.packs) ...[
-                    SliverList(
-                        delegate: SliverChildListDelegate([
-                      SizedBox(
-                        height: headerSize,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-                          child: Align(
-                              alignment: AlignmentGeometry.centerLeft,
-                              child: Text(pack.displayName)),
-                        ),
-                      ),
-                    ])),
-                    SliverGrid.builder(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossAxisCount),
-                      itemCount: getEmoticonList(pack).length,
-                      itemBuilder: (context, index) {
-                        var emote = getEmoticonList(pack)[index];
-                        return buildEmoticon(emote);
-                      },
-                    )
-                  ],
+                  for (var pack in widget.packs)
+                    ..._buildPackSlivers(pack, count),
               ],
             ),
           );
         }));
+  }
+
+  List<Widget> _buildPackSlivers(EmoticonPack pack, int count) {
+    final emotes = getEmoticonList(pack);
+    return [
+      SliverList(
+          delegate: SliverChildListDelegate([
+        SizedBox(
+          height: headerSize,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+            child: Align(
+                alignment: AlignmentGeometry.centerLeft,
+                child: Text(pack.displayName)),
+          ),
+        ),
+      ])),
+      SliverGrid.builder(
+        gridDelegate:
+            SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: count),
+        itemCount: emotes.length,
+        itemBuilder: (context, index) => buildEmoticon(emotes[index]),
+      ),
+    ];
   }
 
   Widget buildEmoticon(Emoticon emoticon) {

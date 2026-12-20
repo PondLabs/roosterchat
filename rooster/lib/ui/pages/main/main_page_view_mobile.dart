@@ -19,7 +19,6 @@ import 'package:rooster/ui/organisms/space_summary/space_summary.dart';
 import 'package:rooster/ui/pages/main/main_page.dart';
 import 'package:rooster/ui/pages/main/room_primary_view.dart';
 import 'package:rooster/utils/event_bus.dart';
-import 'package:rooster/utils/scaled_app.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:tiamat/atoms/foundation.dart';
@@ -282,11 +281,6 @@ class _MainPageViewMobileState extends State<MainPageViewMobile> {
     }
 
     if (widget.state.currentRoom != null) {
-      var scaledQuery = MediaQuery.of(context).scale();
-      var offset = scaledQuery.viewInsets.bottom;
-      if (offset == 0) {
-        offset = scaledQuery.padding.bottom;
-      }
       return Tile(
         key: ValueKey("room-chat-view-${widget.state.currentRoom!.localId}"),
         child: Column(

@@ -32,25 +32,27 @@ class ClientManager {
   NotifyingList<Room> get rooms => _rooms;
 
   List<Room> singleRooms({Client? filterClient}) {
-    var result = List<Room>.empty(growable: true);
+    var result = <Room>[];
     for (var client in clients) {
       if (filterClient != null && client != filterClient) {
         continue;
       }
 
       var dmComp = client.getComponent<DirectMessagesComponent>();
+      final roomsInSpaces = <String>{};
+      for (final space in client.spaces) {
+        for (final r in space.rooms) {
+          roomsInSpaces.add(r.identifier);
+        }
+      }
 
       for (var room in client.rooms) {
-        if (dmComp != null) {
-          if (dmComp.isRoomDirectMessage(room)) {
-            continue;
-          }
-        }
-
-        if (client.spaces.any((space) => space.containsRoom(room.identifier))) {
+        if (dmComp != null && dmComp.isRoomDirectMessage(room)) {
           continue;
         }
-
+        if (roomsInSpaces.contains(room.identifier)) {
+          continue;
+        }
         result.add(room);
       }
     }

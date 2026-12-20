@@ -30,46 +30,72 @@ class AppearIn extends StatefulWidget {
 
 class _AppearInState extends State<AppearIn>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 450),
-    value: widget.play ? 0 : 1,
-  );
+  AnimationController? _controller;
+  Animation<double>? _opacity;
+  bool _completed = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.play) _controller.forward();
+    if (widget.play) {
+      final controller = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 450),
+      );
+      _controller = controller;
+      _opacity = CurvedAnimation(
+        parent: controller,
+        curve: const Interval(0.0, 0.625, curve: Curves.easeOut),
+      );
+      controller.addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _completed = true);
+        }
+      });
+      controller.forward();
+    } else {
+      _completed = true;
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_controller.isCompleted || MediaQuery.disableAnimationsOf(context)) {
+    final controller = _controller;
+    if (_completed ||
+        controller == null ||
+        controller.isCompleted ||
+        MediaQuery.disableAnimationsOf(context)) {
       return widget.child;
     }
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        final t = _controller.value;
-        final k = Curves.easeOutBack.transform(t);
-        return Opacity(
-          opacity: Curves.easeOut.transform((t * 1.6).clamp(0.0, 1.0)),
-          child: Transform.translate(
-            offset: widget.offset * (1 - k),
-            child: Transform.scale(
+    return FadeTransition(
+      opacity: _opacity!,
+      child: AnimatedBuilder(
+        animation: controller,
+        child: widget.child,
+        builder: (context, child) {
+          final k = Curves.easeOutBack.transform(controller.value);
+          Widget result = child!;
+          if (widget.scale != 1) {
+            result = Transform.scale(
               scale: widget.scale + (1 - widget.scale) * k,
-              child: child,
-            ),
-          ),
-        );
-      },
+              child: result,
+            );
+          }
+          if (widget.offset != Offset.zero) {
+            result = Transform.translate(
+              offset: widget.offset * (1 - k),
+              child: result,
+            );
+          }
+          return result;
+        },
+      ),
     );
   }
 }

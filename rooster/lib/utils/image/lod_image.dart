@@ -45,7 +45,12 @@ class LODImageProvider extends ImageProvider<String> {
   StreamController<void> _lodChangedController = StreamController.broadcast();
 
   Stream<void> get onLODChanged => _lodChangedController.stream;
-  LODImageCompleter? completer;
+  WeakReference<LODImageCompleter>? _completerRef;
+  LODImageCompleter? get completer => _completerRef?.target;
+  set completer(LODImageCompleter? value) {
+    _completerRef = value == null ? null : WeakReference(value);
+  }
+
   int? thumbnailHeight;
   int? fullResHeight;
 
@@ -200,7 +205,11 @@ class LODImageCompleter extends ImageStreamCompleter {
 
     if (currentlyLoadedImage == null) {
       currentlyLoadedImage = LODImageType.blurhash;
-      setImage(ImageInfo(image: image));
+      final info = ImageInfo(image: image);
+      currentImage = info;
+      setImage(info);
+    } else {
+      image.dispose();
     }
 
     onLODChanged?.call();
@@ -267,6 +276,10 @@ class LODImageCompleter extends ImageStreamCompleter {
       var codec = await callback(
         await ImmutableBuffer.fromUint8List(bytes),
         getTargetSize: (intrinsicWidth, intrinsicHeight) {
+          if (height == null ||
+              (intrinsicHeight > 0 && intrinsicHeight <= height)) {
+            return const TargetImageSize();
+          }
           return TargetImageSize(height: height);
         },
       );
@@ -303,30 +316,75 @@ class LODImageCompleter extends ImageStreamCompleter {
   }
 
   Future<void> _setCodec(LODImageType type, Codec codec) async {
+    // Do not downgrade an already loaded fullres image if a slower thumbnail
+    // finishes later.
+    if (currentlyLoadedImage == LODImageType.fullres &&
+        type != LODImageType.fullres) {
+      codec.dispose();
+      return;
+    }
+    _timer?.cancel();
+    _timer = null;
+    _nextFrame?.image.dispose();
+    _nextFrame = null;
+    _codec?.dispose();
     _codec = codec;
-    await _decodeNextFrameAndSchedule();
+    _frameDuration = null;
+    _framesEmitted = 0;
     currentlyLoadedImage = type;
+    await _decodeNextFrameAndSchedule();
   }
 
   Future<void> _decodeNextFrameAndSchedule() async {
+    final codec = _codec;
+    if (codec == null) return;
+
     _nextFrame?.image.dispose();
     _nextFrame = null;
 
-    _nextFrame = await _codec!.getNextFrame();
-
-    _emitFrame(ImageInfo(
-      image: _nextFrame!.image.clone(),
-      scale: _scale,
-      debugLabel: debugLabel,
-    ));
-
-    if (_codec!.frameCount == 1) {
-      _nextFrame!.image.dispose();
-      _nextFrame = null;
+    final frame = await codec.getNextFrame();
+    if (!identical(_codec, codec)) {
+      frame.image.dispose();
       return;
     }
 
-    _scheduleAppFrame();
+    if (codec.frameCount == 1) {
+      final info = ImageInfo(
+        image: frame.image,
+        scale: _scale,
+        debugLabel: debugLabel,
+      );
+      currentImage = info;
+      setImage(info);
+      _framesEmitted += 1;
+      // Release the single-frame decoder immediately once its image is cached
+      // on the ImageStreamCompleter.
+      codec.dispose();
+      _codec = null;
+      return;
+    }
+
+    if (_framesEmitted == 0) {
+      final info = ImageInfo(
+        image: frame.image,
+        scale: _scale,
+        debugLabel: debugLabel,
+      );
+      currentImage = info;
+      setImage(info);
+      _framesEmitted = 1;
+      _frameDuration = frame.duration;
+      _shownTimestamp = SchedulerBinding.instance.currentFrameTimeStamp;
+      if (hasListeners) {
+        await _decodeNextFrameAndSchedule();
+      }
+      return;
+    }
+
+    _nextFrame = frame;
+    if (hasListeners) {
+      _scheduleAppFrame();
+    }
   }
 
   void _scheduleAppFrame() {
@@ -339,20 +397,22 @@ class LODImageCompleter extends ImageStreamCompleter {
 
   void _handleAppFrame(Duration timestamp) {
     _frameCallbackScheduled = false;
-    if (!hasListeners) {
+    if (!hasListeners || _nextFrame == null || _codec == null) {
       return;
     }
-    assert(_nextFrame != null);
     if (_isFirstFrame() || _hasFrameDurationPassed(timestamp)) {
-      _emitFrame(ImageInfo(
-        image: _nextFrame!.image.clone(),
+      final frame = _nextFrame!;
+      _nextFrame = null;
+      final info = ImageInfo(
+        image: frame.image,
         scale: _scale,
         debugLabel: debugLabel,
-      ));
+      );
+      currentImage = info;
+      setImage(info);
+      _framesEmitted += 1;
       _shownTimestamp = timestamp;
-      _frameDuration = _nextFrame!.duration;
-      _nextFrame!.image.dispose();
-      _nextFrame = null;
+      _frameDuration = frame.duration;
       final int completedCycles = _framesEmitted ~/ _codec!.frameCount;
       if (_codec!.repetitionCount == -1 ||
           completedCycles <= _codec!.repetitionCount) {
@@ -361,6 +421,7 @@ class LODImageCompleter extends ImageStreamCompleter {
       return;
     }
     final Duration delay = _frameDuration! - (timestamp - _shownTimestamp);
+    _timer?.cancel();
     _timer = Timer(delay * timeDilation, () {
       _scheduleAppFrame();
     });
@@ -368,12 +429,15 @@ class LODImageCompleter extends ImageStreamCompleter {
 
   @override
   void addListener(ImageStreamListener listener) {
-    if (!hasListeners &&
-        _codec != null &&
-        (currentImage == null || _codec!.frameCount > 1)) {
-      _decodeNextFrameAndSchedule();
-    }
+    final hadListeners = hasListeners;
     super.addListener(listener);
+    if (!hadListeners && _codec != null && _codec!.frameCount > 1) {
+      if (_nextFrame != null) {
+        _scheduleAppFrame();
+      } else {
+        _decodeNextFrameAndSchedule();
+      }
+    }
   }
 
   @override
@@ -382,6 +446,8 @@ class LODImageCompleter extends ImageStreamCompleter {
     if (!hasListeners) {
       _timer?.cancel();
       _timer = null;
+      _nextFrame?.image.dispose();
+      _nextFrame = null;
     }
   }
 
@@ -391,11 +457,5 @@ class LODImageCompleter extends ImageStreamCompleter {
 
   bool _hasFrameDurationPassed(Duration timestamp) {
     return timestamp - _shownTimestamp >= _frameDuration!;
-  }
-
-  void _emitFrame(ImageInfo imageInfo) {
-    if (!hasListeners) return;
-    setImage(imageInfo);
-    _framesEmitted += 1;
   }
 }

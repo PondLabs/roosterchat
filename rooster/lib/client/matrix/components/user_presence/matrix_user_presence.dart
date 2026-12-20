@@ -195,9 +195,15 @@ class MatrixUserPresenceComponent
     return UserPresence(status, message: message);
   }
 
+  /// Cached last-emitted status for [sawUser] so repeated typing/receipt/
+  /// message events from an already-online user do not spam listeners.
+  final Map<String, UserPresenceStatus> _lastEmittedStatus = {};
+
   void changed(CachedPresence event) {
     if (_disposed) return;
-    _controller.add((event.userid, resolvePresence(event.userid, event)));
+    final resolved = resolvePresence(event.userid, event);
+    _lastEmittedStatus[event.userid] = resolved.status;
+    _controller.add((event.userid, resolved));
   }
 
   @override
@@ -339,8 +345,12 @@ class MatrixUserPresenceComponent
       // Online, unless their call membership says they are away or
       // invisible: the event may be their client rewriting that membership
       // on its own.
-      _controller.add(
-          (id, UserPresence(callPresence(id) ?? UserPresenceStatus.online)));
+      final nextStatus = callPresence(id) ?? UserPresenceStatus.online;
+      if (_lastEmittedStatus[id] == nextStatus && seen != null) {
+        return;
+      }
+      _lastEmittedStatus[id] = nextStatus;
+      _controller.add((id, UserPresence(nextStatus)));
     }
   }
 
@@ -350,6 +360,7 @@ class MatrixUserPresenceComponent
         .fetchCurrentPresence(event, fetchOnlyFromCached: true);
     if (_disposed) return;
     if (presence.presence == PresenceType.offline && !isInCall(event)) {
+      _lastEmittedStatus[event] = UserPresenceStatus.offline;
       _controller.add((event, UserPresence(UserPresenceStatus.offline)));
     }
   }

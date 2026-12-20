@@ -160,9 +160,15 @@ class OverlappingPanelsState extends State<OverlappingPanels>
 
   void reveal(RevealSide direction) {
     final mediaWidth =
-        MediaQuery.of(context).size.width / preferences.appScale.value;
+        MediaQuery.sizeOf(context).width / preferences.appScale.value;
     final animationController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 300));
+    animationController.addStatusListener((status) {
+      if (status == AnimationStatus.completed ||
+          status == AnimationStatus.dismissed) {
+        animationController.dispose();
+      }
+    });
 
     switch (direction) {
       case RevealSide.left:
@@ -192,6 +198,7 @@ class OverlappingPanelsState extends State<OverlappingPanels>
   @override
   Widget build(BuildContext context) {
     double borderRadius = 20;
+    final bool isSliding = translate != 0;
 
     return GestureDetector(
         onHorizontalDragStart: (details) {
@@ -213,9 +220,12 @@ class OverlappingPanelsState extends State<OverlappingPanels>
                     bottomRight: Radius.circular(borderRadius)),
                 child: InheritedOffstage(
                   offstage: translate <= 0,
-                  child: Offstage(
-                    offstage: translate <= 0,
-                    child: widget.left,
+                  child: TickerMode(
+                    enabled: translate > 0,
+                    child: Offstage(
+                      offstage: translate <= 0,
+                      child: RepaintBoundary(child: widget.left),
+                    ),
                   ),
                 ),
               ),
@@ -228,29 +238,36 @@ class OverlappingPanelsState extends State<OverlappingPanels>
                     bottomLeft: Radius.circular(borderRadius)),
                 child: InheritedOffstage(
                   offstage: translate >= 0,
-                  child: Offstage(
-                    offstage: translate >= 0,
-                    child: widget.right,
+                  child: TickerMode(
+                    enabled: translate < 0,
+                    child: Offstage(
+                      offstage: translate >= 0,
+                      child: RepaintBoundary(child: widget.right),
+                    ),
                   ),
                 ),
               ),
             ),
             Transform.translate(
               offset: Offset(translate, 0),
-              child: Container(
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(
-                          (translate.abs() * 0.1).clamp(0, 20)),
-                      boxShadow: Theme.of(context)
-                              .extension<ShadowSettings>()
-                              ?.shadows ??
-                          [
-                            BoxShadow(
-                                color: Colors.black.withAlpha(30),
-                                blurRadius: 20)
-                          ]),
-                  child: widget.main),
+              child: RepaintBoundary(
+                child: isSliding
+                    ? Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                                (translate.abs() * 0.1).clamp(0, 20)),
+                            boxShadow: Theme.of(context)
+                                    .extension<ShadowSettings>()
+                                    ?.shadows ??
+                                [
+                                  BoxShadow(
+                                      color: Colors.black.withAlpha(30),
+                                      blurRadius: 20)
+                                ]),
+                        child: widget.main)
+                    : widget.main,
+              ),
             )
           ],
         ));

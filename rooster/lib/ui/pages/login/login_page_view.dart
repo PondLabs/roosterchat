@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:rooster/client/auth.dart';
 import 'package:matrix/matrix.dart' as matrix;
 import 'package:rooster/client/matrix/auth/matrix_device_auth_flow.dart';
@@ -144,10 +142,7 @@ class _LoginPageViewState extends State<LoginPageView> {
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-            child: const StarTrailsBackground(),
-          ),
+          const StarTrailsBackground(),
           SafeArea(
             child: Stack(
               children: [

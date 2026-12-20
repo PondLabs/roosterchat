@@ -55,6 +55,7 @@ class MatrixMxcImage extends LODImageProvider {
                 matrixEvent,
                 cache: cache,
                 cached: _cachedThumbnail,
+                cacheChecked: _checkedCachedThumbnail,
                 serverThumbnail: serverThumbnail,
                 animated: animated,
               ));
@@ -79,6 +80,16 @@ class MatrixMxcImage extends LODImageProvider {
   /// Where [hasCachedThumbnail] found the thumbnail, so that loading it
   /// asks the cache nothing more.
   Uri? _cachedThumbnail;
+  bool _checkedCachedThumbnail = false;
+
+  /// Concurrent downloads for the same `(client, key)` share one in-flight
+  /// request so scrolling a busy member list or room does not duplicate fetches.
+  static final Map<String, Future<Uint8List?>> _inFlightDownloads = {};
+
+  /// Per-client cached answer for whether the homeserver supports MSC2705
+  /// animated thumbnails (Matrix v1.11+).
+  static final Expando<bool> _supportsAnimatedThumbnails =
+      Expando('supports animated thumbnails');
 
   /// The size asked of the homeserver for a picture's thumbnail when the
   /// sender gave none, scaled to fit (never cropped: the bubble shows the
@@ -158,11 +169,14 @@ class MatrixMxcImage extends LODImageProvider {
   static Future<bool?> animatedThumbnailQuery(
       Client client, bool animated) async {
     if (!animated) return null;
+    final cached = _supportsAnimatedThumbnails[client];
+    if (cached != null) return cached ? true : null;
     try {
       final versions = await client.getVersions();
-      return versions.versions.any((v) => isMatrixVersionAtLeast(v, 1, 11))
-          ? true
-          : null;
+      final supported =
+          versions.versions.any((v) => isMatrixVersionAtLeast(v, 1, 11));
+      _supportsAnimatedThumbnails[client] = supported;
+      return supported ? true : null;
     } catch (_) {
       return null;
     }
@@ -274,6 +288,7 @@ class MatrixMxcImage extends LODImageProvider {
     Event? matrixEvent, {
     bool cache = true,
     Uri? cached,
+    bool cacheChecked = false,
     bool serverThumbnail = false,
     bool animated = false,
   }) async {
@@ -282,7 +297,9 @@ class MatrixMxcImage extends LODImageProvider {
     final trace = MediaShowTrace.current;
     final hit = await readOwnMedia(client, matrixEvent, thumbnail: true) ??
         await _readCached(cached) ??
-        await _readCached(await fileCache?.getFile(identifier));
+        (cacheChecked
+            ? null
+            : await _readCached(await fileCache?.getFile(identifier)));
     if (hit != null) {
       trace?.cacheHit(hit.length);
       return hit;
@@ -296,75 +313,96 @@ class MatrixMxcImage extends LODImageProvider {
     }
     trace?.cacheMiss();
 
-    Uint8List? bytes;
-    if (serverThumbnail && matrixEvent != null) {
-      try {
-        bytes = await downloadMedia(
-            client,
-            await uri.getThumbnailUri(client,
-                width: serverThumbnailWidth,
-                height: serverThumbnailHeight,
-                method: ThumbnailMethod.scale,
-                animated: await animatedThumbnailQuery(
-                    client,
-                    animated ||
-                        AnimatedImageInfo.isAnimated(matrixEvent.infoMap,
-                            mimetype: matrixEvent.attachmentMimetype))));
-      } on MediaDownloadException catch (error) {
-        if (error.retryable) rethrow;
-        // No thumbnail to be had (a 404, a type it does not scale): the
-        // whole picture, kept as itself, never as the thumbnail; and the
-        // thumbnail not asked again by this account, unless the refusal
-        // was the token's or a permission's, which can change.
-        if (error.statusCode != 401 && error.statusCode != 403) {
-          _rememberNoServerThumbnail(client, uri);
+    final dedupKey = matrixEvent == null
+        ? '${identityHashCode(client)}:thumb:$identifier'
+        : null;
+    if (dedupKey != null) {
+      final existing = _inFlightDownloads[dedupKey];
+      if (existing != null) return existing;
+    }
+
+    Future<Uint8List?> fetch() async {
+      Uint8List? bytes;
+      if (serverThumbnail && matrixEvent != null) {
+        try {
+          bytes = await downloadMedia(
+              client,
+              await uri.getThumbnailUri(client,
+                  width: serverThumbnailWidth,
+                  height: serverThumbnailHeight,
+                  method: ThumbnailMethod.scale,
+                  animated: await animatedThumbnailQuery(
+                      client,
+                      animated ||
+                          AnimatedImageInfo.isAnimated(matrixEvent.infoMap,
+                              mimetype: matrixEvent.attachmentMimetype))));
+        } on MediaDownloadException catch (error) {
+          if (error.retryable) rethrow;
+          // No thumbnail to be had (a 404, a type it does not scale): the
+          // whole picture, kept as itself, never as the thumbnail; and the
+          // thumbnail not asked again by this account, unless the refusal
+          // was the token's or a permission's, which can change.
+          if (error.statusCode != 401 && error.statusCode != 403) {
+            _rememberNoServerThumbnail(client, uri);
+          }
+          return loadMatrixFullRes(client, uri, matrixEvent, cache: cache);
         }
-        return loadMatrixFullRes(client, uri, matrixEvent, cache: cache);
-      }
-    } else if (matrixEvent != null) {
-      var data =
-          await _downloadAttachment(client, matrixEvent, getThumbnail: true);
+      } else if (matrixEvent != null) {
+        var data =
+            await _downloadAttachment(client, matrixEvent, getThumbnail: true);
 
-      String mime = matrixEvent.thumbnailMimetype;
+        String mime = matrixEvent.thumbnailMimetype;
 
-      if (mime == "") {
-        mime = Mime.lookupType("", data: data.bytes) ?? "";
-      }
+        if (mime == "") {
+          mime = Mime.lookupType("", data: data.bytes) ?? "";
+        }
 
-      if (Mime.imageTypes.contains(mime)) {
-        bytes = data.bytes;
+        if (Mime.imageTypes.contains(mime)) {
+          bytes = data.bytes;
+        } else {
+          Log.w("Attachment thumbnail had unknown mime type: '${mime}'");
+        }
       } else {
-        Log.w("Attachment thumbnail had unknown mime type: '${mime}'");
+        var response = await client.getContentThumbnail(
+            uri.authority, uri.pathSegments.first, 90, 90,
+            animated: await animatedThumbnailQuery(client, animated));
+        bytes = response.data;
       }
-    } else {
-      var response = await client.getContentThumbnail(
-          uri.authority, uri.pathSegments.first, 90, 90,
-          animated: await animatedThumbnailQuery(client, animated));
-      bytes = response.data;
-    }
 
-    if (bytes != null) trace?.downloaded(bytes.length);
+      if (bytes != null) trace?.downloaded(bytes.length);
 
-    if (bytes != null && cache) {
-      // A pending event's "thumbnail" is the whole file the SDK still holds
-      // (Event.downloadAndDecryptAttachment): never kept as the thumbnail.
-      if (matrixEvent?.status.isSending != true) {
-        final own = ownMediaCacheFor(client, matrixEvent);
-        if (own == null) {
-          fileCache?.putFile(identifier, bytes);
-        } else if (!serverThumbnail) {
-          // Under the key the own media reads it by. The homeserver's
-          // scaled thumbnail has no key of its own there: not kept.
-          _keepOwn(
-              own,
-              matrixEvent!.attachmentOrThumbnailMxcUrl(getThumbnail: true),
-              bytes);
+      if (bytes != null && cache) {
+        // A pending event's "thumbnail" is the whole file the SDK still holds
+        // (Event.downloadAndDecryptAttachment): never kept as the thumbnail.
+        if (matrixEvent?.status.isSending != true) {
+          final own = ownMediaCacheFor(client, matrixEvent);
+          if (own == null) {
+            fileCache?.putFile(identifier, bytes);
+          } else if (!serverThumbnail) {
+            // Under the key the own media reads it by. The homeserver's
+            // scaled thumbnail has no key of its own there: not kept.
+            _keepOwn(
+                own,
+                matrixEvent!.attachmentOrThumbnailMxcUrl(getThumbnail: true),
+                bytes);
+          }
         }
+        return bytes;
       }
-      return bytes;
+
+      return null;
     }
 
-    return null;
+    if (dedupKey == null) return fetch();
+    final future = fetch();
+    _inFlightDownloads[dedupKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightDownloads[dedupKey], future)) {
+        _inFlightDownloads.remove(dedupKey);
+      }
+    }
   }
 
   static Future<Uint8List?> loadMatrixFullRes(
@@ -457,18 +495,18 @@ class MatrixMxcImage extends LODImageProvider {
   Future<bool> hasCachedThumbnail() async {
     var id = getThumbnailIdentifier(identifier, animated: _animated);
     _cachedThumbnail = await fileCache?.getFile(id);
+    _checkedCachedThumbnail = true;
     return _cachedThumbnail != null;
   }
 
   @override
   bool operator ==(Object other) {
-    if (other.runtimeType != runtimeType) return false;
-    bool res = other is MatrixMxcImage && other.identifier == identifier;
-    return res;
+    if (identical(this, other)) return true;
+    return other is MatrixMxcImage && other.id == id;
   }
 
   @override
-  int get hashCode => identifier.hashCode;
+  int get hashCode => id.hashCode;
 }
 
 /// A picture's file came whole and could not be read: it does not decrypt,

@@ -110,6 +110,7 @@ class _MatrixHtmlStateState extends State<MatrixHtmlState> {
   String? _source;
   late dom.Document _document;
   late Map<String, Style> _sanitizedStyles;
+  bool _bigEmoji = false;
 
   static final CodeBlockHtmlExtension _codeBlock = CodeBlockHtmlExtension();
   static final CodeHtmlExtension _code = CodeHtmlExtension();
@@ -174,12 +175,13 @@ class _MatrixHtmlStateState extends State<MatrixHtmlState> {
       _document = html_parser.parse(MatrixHtmlParser.stripMxReply(widget.text));
       MatrixHtmlSanitizer.sanitize(_document);
       _sanitizedStyles = MatrixHtmlSanitizer.styles(_document);
+      _bigEmoji = shouldDoBigEmoji(_document);
       revealedSpoilers.clear();
     }
 
     final spoiler = SpoilerHtmlExtension(revealedSpoilers, toggleSpoiler);
     final document = _document;
-    bool big = shouldDoBigEmoji(document);
+    bool big = _bigEmoji;
 
     var theme = TextTheme.of(context);
     // Making a new one of these for every message we pass might make a lot of garbage
@@ -282,13 +284,7 @@ bool shouldDoBigEmoji(dom.Document document) {
 
   for (var node in document.body!.nodes) {
     if (node is dom.Text) {
-      for (var char in node.text.characters) {
-        if (char.trim() == "") continue;
-
-        if (TextUtils.isEmoji(char)) continue;
-
-        return false;
-      }
+      if (!TextUtils.isEmojiOnly(node.text, allowEmpty: true)) return false;
     } else if (node is dom.Element &&
         !node.attributes.containsKey("data-mx-emoticon")) {
       return false;
@@ -382,18 +378,9 @@ class MatrixEmoticonHtmlExtension extends HtmlExtension {
   bool matches(ExtensionContext context) {
     // If text contains only emojis and spaces we can handle this too
     if (context.node is dom.Text) {
-      if (context.node.text == null) return false;
-      if (context.node.text!.trim().isEmpty) return false;
-
-      for (var char in context.node.text!.characters) {
-        if (char.trim() == "") continue;
-
-        if (TextUtils.isEmoji(char)) continue;
-
-        return false;
-      }
-
-      return true;
+      final text = context.node.text;
+      if (text == null || text.trim().isEmpty) return false;
+      return TextUtils.isEmojiOnly(text);
     }
 
     return context.attributes.containsKey("data-mx-emoticon");

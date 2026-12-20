@@ -24,6 +24,8 @@ abstract final class AppLanguage {
       Languages.resolve(preferred: PlatformDispatcher.instance.locales);
 
   static bool _listening = false;
+  static String? _loadedCode;
+  static TranslationDebugMode? _loadedMode;
 
   /// Loads the translations, before anything shows a string. Before the
   /// preferences are read (the loading window, which comes up before the
@@ -46,6 +48,13 @@ abstract final class AppLanguage {
             picked: settings?.language.value,
             preferred: PlatformDispatcher.instance.locales);
 
+    if (_loadedCode == language.code &&
+        _loadedMode == mode &&
+        Intl.defaultLocale == language.code &&
+        current.value == language) {
+      return;
+    }
+
     // Awaited: on the web a first frame built before the translations
     // arrived showed the English until the next rebuild.
     await initializeMessages(language.code);
@@ -53,6 +62,8 @@ abstract final class AppLanguage {
     Intl.defaultLocale = language.code;
     setTranslationDebugMode(mode);
     setDocumentLanguage(language.tag);
+    _loadedCode = language.code;
+    _loadedMode = mode;
     current.value = language;
   }
 

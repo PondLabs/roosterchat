@@ -57,6 +57,44 @@ class Encryption {
 
   late String ourDeviceId;
 
+  // ROOSTER: coalesce Megolm index persistence per (roomId, sessionId) so
+  // decrypting N messages in a batch performs 1 json.encode + 1 DB UPDATE
+  // instead of O(N^2) serialization and N unawaited writes.
+  final Map<(String, String), Map<String, String>> _dirtySessionIndexes = {};
+  bool _indexFlushScheduled = false;
+
+  void _scheduleDirtySessionIndexesFlush() {
+    if (_indexFlushScheduled) return;
+    _indexFlushScheduled = true;
+    scheduleMicrotask(() {
+      _indexFlushScheduled = false;
+      // ignore: discarded_futures
+      flushDirtySessionIndexes();
+    });
+  }
+
+  /// ROOSTER: persists all pending Megolm session index updates once per
+  /// session. Safe to call at the end of a sync or room-open transaction.
+  Future<void> flushDirtySessionIndexes() async {
+    if (_dirtySessionIndexes.isEmpty) return;
+    final pending = Map<(String, String), Map<String, String>>.of(
+      _dirtySessionIndexes,
+    );
+    _dirtySessionIndexes.clear();
+    for (final entry in pending.entries) {
+      final (roomId, sessionId) = entry.key;
+      try {
+        await client.database.updateInboundGroupSessionIndexes(
+          json.encode(entry.value),
+          roomId,
+          sessionId,
+        );
+      } catch (_) {
+        Logs().e('Ignoring error for updating indexes');
+      }
+    }
+  }
+
   Encryption({
     required this.client,
     this.debug = false,
@@ -239,19 +277,11 @@ class Encryption {
 
       inboundGroupSession.indexes[messageIndexKey] = messageIndexValue;
       if (!haveIndex) {
-        // now we persist the udpated indexes into the database.
-        // the entry should always exist. In the case it doesn't, the following
-        // line *could* throw an error. As that is a future, though, and we call
-        // it un-awaited here, nothing happens, which is exactly the result we want
-        client.database
-            // ignore: discarded_futures
-            .updateInboundGroupSessionIndexes(
-              json.encode(inboundGroupSession.indexes),
-              event.room.id,
-              sessionId,
-            )
-            // ignore: discarded_futures
-            .onError((e, _) => Logs().e('Ignoring error for updating indexes'));
+        // ROOSTER: coalesce index writes per session instead of O(N^2)
+        // json.encode + unawaited DB write on every single decrypted message.
+        _dirtySessionIndexes[(event.room.id, sessionId)] =
+            inboundGroupSession.indexes;
+        _scheduleDirtySessionIndexesFlush();
       }
       decryptedPayload = json.decode(decryptResult.plaintext);
     } catch (exception) {
@@ -462,6 +492,7 @@ class Encryption {
   }
 
   Future<void> dispose() async {
+    _dirtySessionIndexes.clear(); // ROOSTER
     keyManager.dispose();
     await olmManager.dispose();
     keyVerificationManager.dispose();

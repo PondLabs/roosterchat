@@ -50,42 +50,82 @@ class MatrixHtmlSanitizer {
     return true;
   }
 
+  static const Set<String> _droppedTags = {'style', 'script', 'iframe'};
+  static const Set<String> _fontAllowedAttributes = {
+    'data-mx-color',
+    'data-mx-bg-color',
+    'color',
+  };
+
   /// Rewrites [document] in place: `<style>`, `<script>` and `<iframe>`
   /// elements, inline `style` attributes, and invalid colours, list starts
   /// and links are removed, and `<font>` keeps only the attributes Matrix
   /// allows.
   static void sanitize(dom.Document document) {
-    for (final element in document.querySelectorAll('style, script, iframe')) {
-      element.remove();
-    }
+    _sanitizeNode(document);
+  }
 
-    for (final element in document.querySelectorAll('*')) {
-      final attributes = element.attributes;
-      attributes.remove('style');
-      for (final name in [...colorAttributes, 'color']) {
-        if (!attributes.containsKey(name)) continue;
-        final color = sanitizeColor(attributes[name]);
-        if (color == null || (name == 'color' && element.localName != 'font')) {
-          attributes.remove(name);
-        } else {
-          attributes[name] = color;
+  static void _sanitizeNode(dom.Node parent) {
+    final nodes = parent.nodes;
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      final node = nodes[i];
+      if (node is! dom.Element) continue;
+      final tag = node.localName;
+      if (_droppedTags.contains(tag)) {
+        node.remove();
+        continue;
+      }
+
+      final attributes = node.attributes;
+      if (attributes.isNotEmpty) {
+        attributes.remove('style');
+        if (attributes.containsKey('data-mx-color')) {
+          final color = sanitizeColor(attributes['data-mx-color']);
+          if (color == null) {
+            attributes.remove('data-mx-color');
+          } else {
+            attributes['data-mx-color'] = color;
+          }
+        }
+        if (attributes.containsKey('data-mx-bg-color')) {
+          final color = sanitizeColor(attributes['data-mx-bg-color']);
+          if (color == null) {
+            attributes.remove('data-mx-bg-color');
+          } else {
+            attributes['data-mx-bg-color'] = color;
+          }
+        }
+        if (attributes.containsKey('color')) {
+          final color =
+              tag == 'font' ? sanitizeColor(attributes['color']) : null;
+          if (color == null) {
+            attributes.remove('color');
+          } else {
+            attributes['color'] = color;
+          }
+        }
+
+        switch (tag) {
+          case 'font':
+            attributes
+                .removeWhere((key, _) => !_fontAllowedAttributes.contains(key));
+          case 'ol':
+            if (attributes.containsKey('start')) {
+              final start = parseListStart(attributes['start']);
+              if (start == null) {
+                attributes.remove('start');
+              } else {
+                attributes['start'] = start.toString();
+              }
+            }
+          case 'a':
+            final href = attributes['href'];
+            if (href != null && !isAllowedHref(href)) attributes.remove('href');
         }
       }
 
-      switch (element.localName) {
-        case 'font':
-          attributes.removeWhere(
-              (key, _) => !const {...colorAttributes, 'color'}.contains(key));
-        case 'ol':
-          final start = parseListStart(attributes['start']);
-          if (start == null) {
-            attributes.remove('start');
-          } else {
-            attributes['start'] = start.toString();
-          }
-        case 'a':
-          final href = attributes['href'];
-          if (href != null && !isAllowedHref(href)) attributes.remove('href');
+      if (node.nodes.isNotEmpty) {
+        _sanitizeNode(node);
       }
     }
   }
@@ -95,28 +135,48 @@ class MatrixHtmlSanitizer {
   /// they are safe to write into a selector.
   static Map<String, Style> styles(dom.Document document) {
     final result = <String, Style>{};
-    for (final element in document.querySelectorAll(
-        '[data-mx-color], [data-mx-bg-color], font[color], ol[start]')) {
-      final attributes = element.attributes;
-      final color = attributes['color'];
-      if (color != null && element.localName == 'font') {
-        result['font[color="$color"]'] = Style(color: _parse(color));
-      }
-      final mxColor = attributes['data-mx-color'];
-      if (mxColor != null) {
-        result['[data-mx-color="$mxColor"]'] = Style(color: _parse(mxColor));
-      }
-      final background = attributes['data-mx-bg-color'];
-      if (background != null) {
-        result['[data-mx-bg-color="$background"]'] =
-            Style(backgroundColor: _parse(background));
+    List<int>? listStarts;
+
+    void walk(dom.Node parent) {
+      for (final node in parent.nodes) {
+        if (node is! dom.Element) continue;
+        final attributes = node.attributes;
+        if (attributes.isNotEmpty) {
+          final tag = node.localName;
+          final color = attributes['color'];
+          if (color != null && tag == 'font') {
+            result['font[color="$color"]'] = Style(color: _parse(color));
+          }
+          final mxColor = attributes['data-mx-color'];
+          if (mxColor != null) {
+            result['[data-mx-color="$mxColor"]'] =
+                Style(color: _parse(mxColor));
+          }
+          final background = attributes['data-mx-bg-color'];
+          if (background != null) {
+            result['[data-mx-bg-color="$background"]'] =
+                Style(backgroundColor: _parse(background));
+          }
+          if (tag == 'ol') {
+            final startAttr = attributes['start'];
+            if (startAttr != null) {
+              (listStarts ??= []).add(int.parse(startAttr));
+            }
+          }
+        }
+        if (node.nodes.isNotEmpty) {
+          walk(node);
+        }
       }
     }
+
+    walk(document);
     // Lists last: Style.merge replaces counters, so nothing may follow them.
-    for (final element in document.querySelectorAll('ol[start]')) {
-      final start = int.parse(element.attributes['start']!);
-      result['ol[start="$start"]'] =
-          Style(counterReset: {'list-item': start - 1});
+    if (listStarts != null) {
+      for (final start in listStarts!) {
+        result['ol[start="$start"]'] =
+            Style(counterReset: {'list-item': start - 1});
+      }
     }
     return result;
   }

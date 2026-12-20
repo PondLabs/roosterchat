@@ -16,6 +16,7 @@ import 'package:rooster/client/timeline_events/timeline_event.dart';
 import 'package:rooster/debug/log.dart';
 import 'package:rooster/main.dart';
 import 'package:rooster/utils/mime.dart';
+import 'package:rooster/utils/network/keep_alive_client.dart';
 import 'package:flutter/src/painting/image_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -40,6 +41,8 @@ class MatrixFavoriteGif implements FavoriteGif {
     var url = data.tryGet<String>("url");
     var info = data.tryGetMap<String, Object?>("info");
     return MatrixMxcImage(Uri.parse(url!), client.matrixClient,
+        thumbnailHeight: 320,
+        fullResHeight: 512,
         animated: AnimatedImageInfo.isAnimated(info,
             mimetype: info?.tryGet<String>("mimetype")));
   }
@@ -108,13 +111,18 @@ class MatrixGifComponent implements GifComponent<MatrixClient> {
     return page ?? GifSearchPage.empty;
   }
 
+  // Shared keep-alive HTTP client so GIF search/trending requests reuse TLS
+  // connections instead of opening a fresh socket per keystroke.
+  static final http.Client _httpClient =
+      keepAliveHttpClient(const Duration(seconds: 60));
+
   // Returns null if the proxy does not allow this endpoint
   Future<GifSearchPage?> _request(
       String endpoint, Map<String, String> params) async {
     var uri = Uri.https(
         preferences.proxyUrl.value, "/proxy/klipy/api/v2/$endpoint", params);
 
-    var result = await http.get(uri);
+    var result = await _httpClient.get(uri);
     if (const [401, 403, 404].contains(result.statusCode)) {
       return null;
     }

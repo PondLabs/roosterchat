@@ -64,6 +64,8 @@ class ScaledWidgetsFlutterBinding extends WidgetsFlutterBinding {
   }
 
   static ScaledWidgetsFlutterBinding get instance => _binding!;
+
+  static double get currentScale => _binding?.scale ?? 1.0;
   @override
   ViewConfiguration createViewConfigurationFor(RenderView renderView) {
     final FlutterView view = platformDispatcher.implicitView!;

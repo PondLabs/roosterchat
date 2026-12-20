@@ -22,6 +22,20 @@ class PuttNestPointer {
 
   const PuttNestPointer(
       {required this.at, required this.angle, required this.number});
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is PuttNestPointer &&
+        other.number == number &&
+        (other.at.dx - at.dx).abs() < 0.25 &&
+        (other.at.dy - at.dy).abs() < 0.25 &&
+        (other.angle - angle).abs() < 0.005;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(at.dx.round(), at.dy.round(), (angle * 200).round(), number);
 }
 
 /// The marker's radius, and how far inside the free view's edge its centre

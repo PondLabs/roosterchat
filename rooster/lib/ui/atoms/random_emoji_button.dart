@@ -36,6 +36,19 @@ class _RandomEmojiButtonState extends State<RandomEmojiButton> {
 
     bool showColor = hovered || widget.toggled;
 
+    Widget emojiChild = EmojiWidget(
+      UnicodeEmoticon(emoji),
+      padding: EdgeInsetsGeometry.all(1),
+    );
+    // Avoid 3 nested GPU saveLayer ColorFiltered passes when showing full color;
+    // fold desaturation + contrast + tint modulation into one 4x5 matrix otherwise.
+    if (!showColor) {
+      emojiChild = ColorFiltered(
+        colorFilter: _monochromeTintFilter(color, 0.3),
+        child: emojiChild,
+      );
+    }
+
     return SizedBox(
       width: widget.size,
       height: widget.size,
@@ -66,20 +79,7 @@ class _RandomEmojiButtonState extends State<RandomEmojiButton> {
               scale: showColor ? 1.2 : 1,
               curve: Curves.easeOutCubic,
               duration: Duration(milliseconds: 100),
-              child: ColorFiltered(
-                colorFilter: ColorFilter.mode(
-                    color, showColor ? BlendMode.dst : (BlendMode.modulate)),
-                child: ColorFiltered(
-                  colorFilter: contrast(showColor ? 0 : 0.3),
-                  child: ColorFiltered(
-                    colorFilter: saturationColorFilter(showColor ? 1 : 0),
-                    child: EmojiWidget(
-                      UnicodeEmoticon(emoji),
-                      padding: EdgeInsetsGeometry.all(1),
-                    ),
-                  ),
-                ),
-              ),
+              child: emojiChild,
             ),
           ),
         ),
@@ -87,13 +87,50 @@ class _RandomEmojiButtonState extends State<RandomEmojiButton> {
     );
   }
 
+  static final List<String> _emojiOptions =
+      "😍🥺🥰😊😵‍💫😵🤩😎😘😅🤓😁😆🤣😂🙂😉😊😚😙😋😛😜🤪😝🤑🤠🥳🥸🥶😈"
+          .characters
+          .toList(growable: false);
+  static final Random _random = Random();
+
   void newRandomEmoji() {
-    var options =
-        "😍🥺🥰😊😵‍💫😵🤩😎😘😅🤓😁😆🤣😂🙂😉😊😚😙😋😛😜🤪😝🤑🤠🥳🥸🥶😈"
-            .characters
-            .toList();
-    var r = Random();
-    emoji = options[r.nextInt(options.length)];
+    emoji = _emojiOptions[_random.nextInt(_emojiOptions.length)];
+  }
+
+  /// Combines desaturation (0), contrast adjustment [contrastValue], and
+  /// BlendMode.modulate by [tint] into a single 4x5 ColorFilter.matrix.
+  static ColorFilter _monochromeTintFilter(Color tint, double contrastValue) {
+    const double r = 0.2126;
+    const double g = 0.7152;
+    const double b = 0.0722;
+    final double adj = contrastValue * 255;
+    final double factor = (259 * (adj + 255)) / (255 * (259 - adj));
+    final double offset = 128 * (1 - factor);
+    final double tr = tint.r;
+    final double tg = tint.g;
+    final double tb = tint.b;
+    return ColorFilter.matrix(<double>[
+      tr * factor * r,
+      tr * factor * g,
+      tr * factor * b,
+      0,
+      tr * offset,
+      tg * factor * r,
+      tg * factor * g,
+      tg * factor * b,
+      0,
+      tg * offset,
+      tb * factor * r,
+      tb * factor * g,
+      tb * factor * b,
+      0,
+      tb * offset,
+      0,
+      0,
+      0,
+      1,
+      0,
+    ]);
   }
 
   ColorFilter saturationColorFilter(double saturation) {

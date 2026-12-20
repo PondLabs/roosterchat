@@ -47,29 +47,34 @@ class AudioVisualizerWeb extends AudioVisualizer {
 
     _audioAnalyser = createAudioAnalyser(_audioTrack!, currentAnalyserOptions);
 
-    final bufferLength = _audioAnalyser?.analyser.frequencyBinCount;
+    final bufferLength = _audioAnalyser?.analyser.frequencyBinCount ?? 0;
+    // ROOSTER: allocate the JS Float32Array once and materialize its Dart view
+    // once per tick instead of calling tmp.toDart 2,049 times every 32 ms.
+    final tmp = JSFloat32Array.withLength(bufferLength);
+    final loPass = math.min(options.loPass!.toInt(), bufferLength);
+    final hiPass = math.min(options.hiPass!.toInt(), bufferLength);
+    final span = math.max(0, hiPass - loPass);
+    final chunkSize = math.max(1, (span / (bands + 1)).ceil());
 
     _timer = Timer.periodic(
       Duration(milliseconds: options.updateInterval!.toInt()),
       (timer) {
         try {
-          final tmp = JSFloat32Array.withLength(bufferLength ?? 0);
           _audioAnalyser?.analyser.getFloatFrequencyData(tmp);
-          Float32List frequencies = Float32List(tmp.toDart.length);
-          for (var i = 0; i < tmp.toDart.length; i++) {
-            final element = tmp.toDart[i];
-            frequencies[i] = element;
-          }
-          frequencies = frequencies.sublist(options.loPass!.toInt(), options.hiPass!.toInt());
-
-          final normalizedFrequencies = normalizeFrequencies(frequencies);
-          final chunkSize = (normalizedFrequencies.length / (bands + 1)).ceil();
+          final dartBuf = tmp.toDart;
           Float32List chunks = Float32List(visualizerOptions.barCount);
 
           for (var i = 0; i < bands; i++) {
-            final summedVolumes =
-                normalizedFrequencies.sublist(i * chunkSize, (i + 1) * chunkSize).reduce((acc, val) => (acc += val));
-            chunks[i] = (summedVolumes / chunkSize);
+            final start = loPass + i * chunkSize;
+            final end = math.min(loPass + (i + 1) * chunkSize, hiPass);
+            var sum = 0.0;
+            for (var j = start; j < end; j++) {
+              final value = dartBuf[j];
+              if (!value.isInfinite && !value.isNaN) {
+                sum += normalizeDb(value);
+              }
+            }
+            chunks[i] = sum / chunkSize;
           }
 
           if (visualizerOptions.centeredBands) {
@@ -144,7 +149,9 @@ class MultiBandTrackVolumeOptions {
   const MultiBandTrackVolumeOptions({
     this.loPass = 0,
     this.hiPass = 170,
-    this.updateInterval = 32,
+    // ROOSTER: 100 ms (10 Hz) matches the 400 ms speaking-hold indicator while
+    // cutting JS-interop visualizer work by 3x per participant.
+    this.updateInterval = 100,
     this.analyserOptions = const AudioAnalyserOptions(),
   });
 }
