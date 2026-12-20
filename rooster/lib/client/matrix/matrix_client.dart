@@ -13,6 +13,7 @@ import 'package:rooster/client/matrix/auth/matrix_username_password_login_flow.d
 import 'package:rooster/client/matrix/components/matrix_sync_listener.dart';
 import 'package:rooster/client/matrix/components/profile/matrix_profile_component.dart';
 import 'package:rooster/client/matrix/components/user_presence/matrix_user_presence.dart';
+import 'package:rooster/client/components/soundboard/soundboard_component.dart';
 import 'package:rooster/client/components/space_categories/channel_categories.dart';
 import 'package:rooster/client/matrix/components/call_activity/matrix_call_activity_component.dart';
 import 'package:rooster/client/matrix/components/voice_channel_status/matrix_voice_channel_status_component.dart';
@@ -537,8 +538,13 @@ class MatrixClient extends Client {
         // The sidebar lists channels under these from the first frame.
         ChannelCategories.stateEventType,
         MatrixVoiceChannelStatusComponent.stateEventType,
-        // Preload topic and history visibility so rooms do not need eager
-        // postLoad() on startup.
+        // Call activities, soundboard sounds, widgets, pinned messages, topic,
+        // and history visibility are read on partial rooms without requiring
+        // eager postLoad() on startup.
+        MatrixCallActivityComponent.stateEventType,
+        SpaceSoundboardComponent.stateEventType,
+        "im.vector.modular.widgets",
+        matrix.EventTypes.RoomPinnedEvents,
         matrix.EventTypes.RoomTopic,
         matrix.EventTypes.HistoryVisibility,
       },
