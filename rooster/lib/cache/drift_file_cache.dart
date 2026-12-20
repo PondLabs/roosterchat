@@ -48,6 +48,7 @@ class DriftFileCache implements FileCache {
 
   String? _cacheDir;
   bool _cacheDirCreated = false;
+  bool _closed = false;
   final Map<String, Future<Uri>> _inFlight = {};
 
   static const int _deleteChunkSize = 500;
@@ -57,6 +58,7 @@ class DriftFileCache implements FileCache {
 
   @override
   Future<void> clean() async {
+    if (_closed) return;
     Log.i("Cleaning files");
     final db = await get();
     var now = DateTime.now();
@@ -220,7 +222,10 @@ class DriftFileCache implements FileCache {
 
   @override
   Future<void> close() async {
-    return await database?.close();
+    _closed = true;
+    final db = database;
+    database = null;
+    return await db?.close();
   }
 
   @override
@@ -290,6 +295,7 @@ class DriftFileCache implements FileCache {
 
   @override
   Future<void> init() async {
+    _closed = false;
     var temp = await _ensureCacheDir();
 
     Log.i("Cache: $temp");

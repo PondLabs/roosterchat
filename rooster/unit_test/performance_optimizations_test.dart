@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as matrix;
+import 'package:rooster/cache/drift_file_cache.dart';
 import 'package:rooster/client/matrix/matrix_mxc_image_provider.dart';
+import 'package:rooster/ui/atoms/shader/star_trails.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_name_tags.dart';
 import 'package:rooster/ui/organisms/sunny_side_putt/putt_nest_marker.dart';
 import 'package:rooster/utils/emoji/unicode_emoji.dart';
@@ -159,6 +161,44 @@ void main() {
       expect(second.object, same(meshB));
       expect(second.groupOrder, 1);
       expect(second.z, 2.0);
+    });
+  });
+
+  group('StarTrailsBackground and DriftFileCache regressions', () {
+    testWidgets(
+        'StarTrailsBackground settles under pumpAndSettle without rebuilding child',
+        (tester) async {
+      var childBuilds = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StarTrailsBackground(
+            child: Builder(
+              builder: (_) {
+                childBuilds++;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      // Must settle rather than hanging forever on a synchronous Ticker.
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 50),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 5),
+      );
+      final buildsAfterSettle = childBuilds;
+
+      // Advancing time across multiple 16ms ticks must not rebuild child.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(childBuilds, buildsAfterSettle);
+    });
+
+    test('DriftFileCache.clean is a no-op after close', () async {
+      final cache = DriftFileCache();
+      await cache.close();
+      await expectLater(cache.clean(), completes);
     });
   });
 }

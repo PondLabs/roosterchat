@@ -306,15 +306,15 @@ Future<void> initNecessary() async {
   clientManager = await ClientManager.init();
   Diagnostics.setPostInit();
 
-  // Defer cache expiration until after startup so its scan/deletes do not
-  // compete with initial room loading and first sync on the DB isolate.
+  // Run cache expiration after ClientManager.init() so it does not delay
+  // startup; the indexed last_accessed_timestamp query is sub-millisecond when
+  // no entries are expired, and running it immediately ensures the cache
+  // schema opens cleanly without leaving a dangling timer across restarts.
   final cache = fileCache;
   if (cache != null) {
-    Timer(const Duration(seconds: 15), () {
-      unawaited(cache.clean().catchError((Object e, StackTrace s) {
-        Log.onError(e, s, content: "Could not clean file cache");
-      }));
-    });
+    unawaited(cache.clean().catchError((Object e, StackTrace s) {
+      Log.onError(e, s, content: "Could not clean file cache");
+    }));
   }
 
   shortcutsManager.init();
