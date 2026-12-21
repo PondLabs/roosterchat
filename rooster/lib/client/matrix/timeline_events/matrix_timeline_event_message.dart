@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:rooster/client/attachment.dart';
+import 'package:rooster/client/matrix/components/gif/matrix_animated_image.dart';
 import 'package:rooster/client/matrix/components/threads/matrix_thread_timeline.dart';
 import 'package:rooster/client/matrix/extensions/matrix_event_extensions.dart';
 import 'package:rooster/client/matrix/matrix_mxc_file_provider.dart';
@@ -235,10 +236,14 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
         // A large still picture without the sender's thumbnail: the
         // homeserver's, and the whole file when opened.
         final serverThumbnail = MatrixMxcImage.asksServerThumbnail(event);
+        // An animation plays from its own file: its thumbnail is a still.
+        final animated = AnimatedImageInfo.isAnimated(event.infoMap,
+            mimetype: event.attachmentMimetype);
         attachment = ImageAttachment(
             MatrixMxcImage(event.attachmentMxcUrl!, mx,
                 blurhash: event.attachmentBlurhash,
-                doThumbnail: event.hasThumbnail || serverThumbnail,
+                doThumbnail:
+                    !animated && (event.hasThumbnail || serverThumbnail),
                 serverThumbnail: serverThumbnail,
                 doFullres: true,
                 thumbnailHeight: event.thumbnailHeight != null
@@ -253,7 +258,8 @@ class MatrixTimelineEventMessage extends MatrixTimelineEvent
                   ? min(maxH, event.attachmentHeight!.toInt())
                   : maxH;
             }(),
-                autoLoadFullRes: !event.hasThumbnail && !serverThumbnail,
+                autoLoadFullRes:
+                    animated || (!event.hasThumbnail && !serverThumbnail),
                 matrixEvent: event),
             MxcFileProvider(mx, event.attachmentMxcUrl!, event: event),
             mimeType: event.attachmentMimetype,

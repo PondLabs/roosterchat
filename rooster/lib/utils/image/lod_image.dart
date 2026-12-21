@@ -135,7 +135,10 @@ class LODImageCompleter extends ImageStreamCompleter {
   ImageInfo? currentImage;
   FrameInfo? _nextFrame;
   Codec? _codec;
-  late Duration _shownTimestamp;
+
+  /// When the shown frame appeared; null when it was shown between two app
+  /// frames, which have no timestamp: its time counts from the next one.
+  Duration? _shownTimestamp;
   ImageDecoderCallback callback;
   Duration? _frameDuration;
   bool _frameCallbackScheduled = false;
@@ -374,7 +377,7 @@ class LODImageCompleter extends ImageStreamCompleter {
       setImage(info);
       _framesEmitted = 1;
       _frameDuration = frame.duration;
-      _shownTimestamp = SchedulerBinding.instance.currentFrameTimeStamp;
+      _shownTimestamp = null;
       if (hasListeners) {
         await _decodeNextFrameAndSchedule();
       }
@@ -400,6 +403,7 @@ class LODImageCompleter extends ImageStreamCompleter {
     if (!hasListeners || _nextFrame == null || _codec == null) {
       return;
     }
+    final shownTimestamp = _shownTimestamp ??= timestamp;
     if (_isFirstFrame() || _hasFrameDurationPassed(timestamp)) {
       final frame = _nextFrame!;
       _nextFrame = null;
@@ -420,7 +424,7 @@ class LODImageCompleter extends ImageStreamCompleter {
       }
       return;
     }
-    final Duration delay = _frameDuration! - (timestamp - _shownTimestamp);
+    final Duration delay = _frameDuration! - (timestamp - shownTimestamp);
     _timer?.cancel();
     _timer = Timer(delay * timeDilation, () {
       _scheduleAppFrame();
@@ -456,6 +460,6 @@ class LODImageCompleter extends ImageStreamCompleter {
   }
 
   bool _hasFrameDurationPassed(Duration timestamp) {
-    return timestamp - _shownTimestamp >= _frameDuration!;
+    return timestamp - _shownTimestamp! >= _frameDuration!;
   }
 }
