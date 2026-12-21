@@ -129,8 +129,8 @@ class SoundboardClipCodec {
   }
 
   static SoundboardClipCodec? load() {
-    // librust_lib_rooster is only built for Linux and Windows.
-    if (!PlatformUtils.isLinux && !PlatformUtils.isWindows) return null;
+    // Android does not build librust_lib_rooster.
+    if (PlatformUtils.isAndroid) return null;
     final lib = openRustLibrary();
     return lib == null ? null : open(lib);
   }

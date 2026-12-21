@@ -40,8 +40,9 @@ options onto the processing it shares with the microphone, so they are the
 microphone's own, and `restoreMicrophoneProcessingAfter` runs for it as for
 any other local audio publication (`docs/voice-audio-processing.md`).
 
-Not sent from macOS or Android: neither has the custom source (the Rust
-library is only built for Linux and Windows), so their presses still reach
+Not sent from macOS or Android: neither has the custom source in
+flutter-webrtc (macOS does have the Rust library, and adds sounds with it;
+Android does not build it), so their presses still reach
 only Rooster.
 
 ## Listening

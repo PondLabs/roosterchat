@@ -338,6 +338,17 @@ jobs:
           python tools/qualify_windows_artifact.py --platform $env:CEF_PLATFORM --bundle $bundle --metadata $metadata
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The app opens it by this name (lib/config/rust_library.dart). It was
+      # in the macOS bundle for months while the app thought it was not.
+      - name: Open the Rust library in the macOS app
+        if: env.TARGET_OS == 'macos'
+        run: |
+          python3 - "$BUNDLE/Contents/Frameworks/rust_lib_rooster.framework/rust_lib_rooster" <<'EOF'
+          import ctypes, sys
+          library = ctypes.CDLL(sys.argv[1])
+          print("clips", library.rooster_clip_abi_version(), "DSP", library.rooster_dsp_abi_version())
+          EOF
+
       - name: Package
         shell: bash
         run: |
