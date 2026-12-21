@@ -398,7 +398,8 @@ class MatrixRoom extends Room implements RoomSendPreparation {
 
     // Do not eagerly call _matrixRoom.postLoad() for every joined room at
     // startup: sidebar state is preloaded via importantStateEvents, and
-    // opening a room's timeline/settings calls postLoad() on demand.
+    // opening a room's timeline/settings calls postLoad() on demand. Voice
+    // channels and direct chats are the exception, below.
 
     _lastStateEventTimestamp = DateTime.fromMillisecondsSinceEpoch(0);
     matrix.Event? latest = room.lastEvent;
@@ -435,6 +436,14 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     ]);
 
     _permissions = MatrixRoomPermissions(_matrixRoom);
+
+    // These show people (names, avatars) without being opened, and the SDK
+    // keeps members, and their changes, out of a partial room's memory.
+    if (roomType == RoomType.voipRoom || _matrixRoom.isDirectChat) {
+      unawaited(_matrixRoom.postLoad().then((_) => _notifyUpdate(),
+          onError: (Object e, StackTrace s) => Log.onError(e, s,
+              content: "Could not load the members of a room")));
+    }
   }
 
   Future<void> updateAvatar({bool fromCache = true}) async {

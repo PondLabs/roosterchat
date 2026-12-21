@@ -18,6 +18,10 @@ class MemoryCacheDatabase implements matrix.DatabaseApi {
     _cache[cacheKey] = (content: object, savedAt: DateTime.now());
   }
 
+  /// No members on disk, only what a test puts in a room.
+  @override
+  Future<matrix.User?> getUser(String userId, matrix.Room room) async => null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

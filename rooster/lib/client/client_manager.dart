@@ -174,6 +174,9 @@ class ClientManager {
   void _addSpace(Client client, Space space) {
     space.onUpdate.listen((_) => spaceUpdated(space));
     space.onChildRoomUpdated.listen((_) => spaceChildUpdated(space));
+    // A channel put in the space, or taken out of it.
+    space.onRoomAdded.listen((_) => spaceChildUpdated(space));
+    space.onRoomRemoved.listen((_) => spaceChildUpdated(space));
     spaces.add(space);
   }
 
