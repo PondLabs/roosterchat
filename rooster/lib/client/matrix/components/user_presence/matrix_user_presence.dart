@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/client/components/user_presence/user_presence_component.dart';
 import 'package:rooster/client/components/user_presence/user_idle_watcher.dart';
 import 'package:rooster/client/matrix/components/read_receipts/matrix_read_receipt_component.dart';
@@ -285,7 +286,9 @@ class MatrixUserPresenceComponent
           handleRoomMemberEvent(event);
           return;
         }
-      } catch (_) {}
+      } catch (e, s) {
+        Log.onError(e, s, content: "Could not read presence from an event");
+      }
     }
   }
 

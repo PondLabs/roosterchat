@@ -132,7 +132,9 @@ class MatrixThreadTimeline implements Timeline {
       if (root == null) {
         try {
           root = await mainRoomTimeline.fetchEventById(threadRootId);
-        } catch (_) {}
+        } catch (e, s) {
+          Log.onError(e, s, content: "Could not get a thread's first message");
+        }
       }
       if (root != null &&
           !convertedEvents.any((e) => e.eventId == root!.eventId)) {

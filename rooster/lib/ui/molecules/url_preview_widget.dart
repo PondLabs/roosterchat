@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/client/components/url_preview/url_preview_component.dart';
 import 'package:rooster/client/components/video_embed/composite_video_provider.dart';
 import 'package:rooster/client/components/video_embed/providers/generic_video_provider.dart';
@@ -216,7 +217,9 @@ class _UrlPreviewWidgetState extends State<UrlPreviewWidget> {
           return;
         }
       }
-    } catch (_) {}
+    } catch (e, s) {
+      Log.onError(e, s, content: "Could not play the video of a link");
+    }
 
     if (mounted) {
       setState(() => isLoadingPlayback = false);
