@@ -13,7 +13,7 @@ back to their origin; we change them here.
 | `deep_filter` | https://github.com/Rikorose/DeepFilterNet (`libDF/`, `models/DeepFilterNet3_onnx.tar.gz`, MIT or Apache-2.0) | `d375b2d8309e0935d165700c91da9de862a99c31` (2024-10-17), trimmed to the real-time inference |
 | `flutter_vodozemac` | https://pub.dev/packages/flutter_vodozemac | `0.5.0` (2026-10) + the `windows-arm64` cargokit target |
 | `media_kit_libs_windows_video` | https://pub.dev/packages/media_kit_libs_windows_video | `1.0.11` (2026-10) + arm64 libmpv and ANGLE |
-| `flutter_angle` | https://github.com/gabriel-s-flores/flutter_angle (branch `fix/flutter-3-41-linux`, path `flutter_angle`, MIT), the 0.4.2 package with its Linux plugin built against Flutter 3.41 | `4fc2937a26e76e9e60b8835f684ffba2f03148a7` (2026-11) + a Linux GL surface Flutter can see |
+| `flutter_angle` | https://github.com/gabriel-s-flores/flutter_angle (branch `fix/flutter-3-41-linux`, path `flutter_angle`, MIT), the 0.4.2 package with its Linux plugin built against Flutter 3.41 | `4fc2937a26e76e9e60b8835f684ffba2f03148a7` (2026-11) + a Linux GL surface Flutter can see, and the CMake version Android build machines have |
 | `three_js_angle_renderer` | https://pub.dev/packages/three_js_angle_renderer (MIT) | `0.0.1` (2026-11) + the tone-mapping program check |
 | `matrix-dart-sdk` | https://github.com/commetchat/matrix-dart-sdk (branch `upstream-v6.1.1`, AGPL-3.0) | `58e0bd24c6a2d74d727dc92a24dc076144fae43b` (2026-03-09), complete and unchanged |
 | `matrix-dart-sdk-drift-db` | https://github.com/commetchat/matrix-dart-sdk-drift-db (AGPL-3.0) | `95f8198557b73000d72642875a6d1c429b816c0b` + SQLite indexes, O(N) joins, direct SQL UPDATEs, and transaction-scoped fragment coalescing |

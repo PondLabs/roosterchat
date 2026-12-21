@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.31.4)
+# ROOSTER: was 3.31.4, which Android build machines do not have.
+cmake_minimum_required(VERSION 3.22.1)
 
 project(angle_android_graphic_jni)
 
