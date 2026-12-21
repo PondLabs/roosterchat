@@ -47,7 +47,6 @@ class DriftFileCache implements FileCache {
   DriftFileCacheDatabase? database;
 
   String? _cacheDir;
-  bool _cacheDirCreated = false;
   bool _closed = false;
   final Map<String, Future<Uri>> _inFlight = {};
 
@@ -130,6 +129,8 @@ class DriftFileCache implements FileCache {
   Future<void> writeBytes(File file, Uint8List bytes) =>
       file.writeAsBytes(bytes);
 
+  /// The cache's folder. Made again when it is gone: a disk cleaner can take
+  /// it while the app runs.
   Future<String> _ensureCacheDir() async {
     var dir = _cacheDir;
     if (dir == null) {
@@ -137,10 +138,7 @@ class DriftFileCache implements FileCache {
       dir = p.join(tempDir.path, "com.pondlabs.rooster", "file_cache");
       _cacheDir = dir;
     }
-    if (!_cacheDirCreated) {
-      await Directory(dir).create(recursive: true);
-      _cacheDirCreated = true;
-    }
+    await Directory(dir).create(recursive: true);
     return dir;
   }
 

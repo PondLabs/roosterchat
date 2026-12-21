@@ -56,13 +56,15 @@ class MatrixMutualRooms {
     return e is! http.ClientException && e is! TimeoutException;
   }
 
-  MutualRoomsBatch _local() => MutualRoomsBatch([
+  Future<MutualRoomsBatch> _local() async => MutualRoomsBatch([
         for (final room in client.rooms)
           if (room.membership == matrix.Membership.join &&
-              room
-                      .getState(matrix.EventTypes.RoomMember, userId)
-                      ?.content['membership'] ==
-                  'join')
+              (await _member(room))?.content['membership'] == 'join')
             room.id,
       ], local: true);
+
+  /// From memory, or the database for a room that was not opened.
+  Future<matrix.StrippedStateEvent?> _member(matrix.Room room) async =>
+      room.getState(matrix.EventTypes.RoomMember, userId) ??
+      (room.partial ? await client.database.getUser(userId, room) : null);
 }

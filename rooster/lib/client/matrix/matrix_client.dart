@@ -526,7 +526,7 @@ class MatrixClient extends Client {
         "m.room.power_levels",
         "m.room.join_rules",
         "page.codeberg.everypizza.room.banner",
-        "chat.commet.calendar_event",
+        "chat.commet.calendar_events",
         MatrixVoipRoomComponent.callMemberStateEvent,
         // Memberships of newer MatrixRTC clients kept as state (MSC4143).
         ...matrix.RtcMemberships.types,

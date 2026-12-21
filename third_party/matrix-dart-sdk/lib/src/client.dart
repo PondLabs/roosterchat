@@ -448,6 +448,9 @@ class Client extends MatrixApi {
   @Deprecated('Use `fetchCurrentPresence(userId)` instead.')
   Map<String, CachedPresence> presences = {};
 
+  /// ROOSTER: users the database holds no presence for.
+  final Set<String> _presenceNotStored = {};
+
   int _transactionCounter = 0;
 
   String generateUniqueTransactionId() {
@@ -548,6 +551,7 @@ class Client extends MatrixApi {
   void _clearMemoryCaches() {
     memoryRequestCache.clear();
     inFlightRequestCache.clear();
+    _presenceNotStored.clear();
     _cachedDirectEvent = null;
     _cachedDirectContent = null;
     _cachedDirectContentLen = -1;
@@ -5197,15 +5201,22 @@ class Client extends MatrixApi {
       return cachedPresence;
     }
 
+    // ROOSTER: a presence stored since is in [presences], found above.
+    if (fetchOnlyFromCached && _presenceNotStored.contains(userId)) {
+      return CachedPresence.neverSeen(userId);
+    }
+
     final dbPresence = await database.getPresence(userId);
     // ignore: deprecated_member_use_from_same_package
     if (dbPresence != null) return presences[userId] = dbPresence;
 
-    // ROOSTER: cache negative lookups so servers without presence do not hit
-    // the database on every typing notice, read receipt, and message.
+    // ROOSTER: remember that the database has none, so servers without
+    // presence do not hit it on every typing notice, read receipt, and
+    // message. Not in [presences]: that is the answer for everyone, and
+    // nobody would ask the homeserver about this user again.
     if (fetchOnlyFromCached) {
-      // ignore: deprecated_member_use_from_same_package
-      return presences[userId] = CachedPresence.neverSeen(userId);
+      _presenceNotStored.add(userId);
+      return CachedPresence.neverSeen(userId);
     }
 
     try {

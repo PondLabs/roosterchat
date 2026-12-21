@@ -162,4 +162,15 @@ void main() {
     expect((await own.read('mxc://hs/3'))!.length, 1000);
     expect(filesIn(dir), 1);
   });
+
+  test('files are kept again after the cache folder was cleaned away',
+      () async {
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    final first = await cache.putFile('before', bytes);
+    // A disk cleaner, while the app runs.
+    File.fromUri(first).parent.deleteSync(recursive: true);
+
+    final again = await cache.putFile('after', bytes);
+    expect(File.fromUri(again).readAsBytesSync(), bytes);
+  });
 }
