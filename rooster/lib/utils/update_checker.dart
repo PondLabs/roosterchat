@@ -96,7 +96,11 @@ class UpdateChecker {
     if (updater.canInstall) {
       _installable ??= InstallableUpdateCheck(updater,
           offerRestart: _offerRestart,
-          offerReleasePage: _offerReleasePage,
+          // macOS's files join a release a little after the others
+          // (ci.yml): until then its page has nothing for a Mac.
+          offerReleasePage: PlatformUtils.isMacOS
+              ? (tag) => Log.i("Update: $tag has no macOS build yet")
+              : _offerReleasePage,
           nextSync: _nextSync);
       await _installable!.run();
       return;

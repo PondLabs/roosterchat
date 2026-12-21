@@ -12,7 +12,16 @@ works out the next tag, and `gh release create`s it with every archive
 attached. They are named `rooster-<tag>-<platform>-<arch>-<mode>.<zip|tar.gz>`
 (`x64` or `arm64`; macOS builds are `universal`) and each holds a single top
 level directory of the same name, which is the bundle.
-The release also carries `update.json`, written by the publish job: the
+
+Windows and Linux do not wait for macOS: GitHub is often short of macOS
+runners and cancels a job that none took. The release goes out with the
+Windows and Linux files, and `publish-macos` adds the macOS ones once they are
+built and tested, usually within the hour. Until then a Mac says nothing about
+the new version. When the macOS jobs failed or were cancelled, "Re-run failed
+jobs" on the run (`gh run rerun <id> --failed`) finishes the release.
+
+The release also carries `update.json`, written by `tools/update_manifest.py`
+(and written again when the macOS files join): the
 tag and, for every file, its name, address, size and sha256, in the shape of
 the GitHub API's answer for the release. It is what the app reads (see
 Checking).
