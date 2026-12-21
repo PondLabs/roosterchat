@@ -7,14 +7,22 @@ import 'package:path/path.dart' as p;
 DynamicLibrary? _library;
 bool _attempted = false;
 
-/// Opens librust_lib_rooster (Linux and Windows only) for the plain C ABI
-/// entry points that bypass flutter_rust_bridge (voice DSP, soundboard
-/// decoder). Null, logged once, when it cannot be found.
+/// What the app calls the library in its bundle. macOS puts it in a
+/// framework (rust/rust_builder/macos), found by the app's own search path.
+String rustLibraryName(String operatingSystem) => switch (operatingSystem) {
+      'windows' => 'rust_lib_rooster.dll',
+      'macos' => 'rust_lib_rooster.framework/rust_lib_rooster',
+      _ => 'librust_lib_rooster.so',
+    };
+
+/// Opens librust_lib_rooster (Linux, Windows and macOS; Android does not
+/// build it) for the plain C ABI entry points that bypass
+/// flutter_rust_bridge (voice DSP, soundboard decoder). Null, logged once,
+/// when it cannot be found.
 DynamicLibrary? openRustLibrary() {
   if (_attempted) return _library;
   _attempted = true;
-  final name =
-      Platform.isWindows ? 'rust_lib_rooster.dll' : 'librust_lib_rooster.so';
+  final name = rustLibraryName(Platform.operatingSystem);
   final exeDir = p.dirname(Platform.resolvedExecutable);
   final candidates = [
     // packaged builds and `flutter run` bundles

@@ -159,8 +159,7 @@ class NativeSoundboardImport implements SoundboardImportPlatform {
   /// Desktop with the Rust library built in. Android has no
   /// librust_lib_rooster (cargokit is off there).
   @override
-  late final bool canImport =
-      (Platform.isLinux || Platform.isWindows) && SoundboardClipCodec.available;
+  late final bool canImport = SoundboardClipCodec.available;
 
   @override
   List<String> get fileExtensions => DjPlatform.audioFileExtensions;
