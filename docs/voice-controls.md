@@ -48,6 +48,7 @@ flips with every word, and the other surfaces would redraw for nothing).
 | macOS | The Dock menu | `dock_menu.dart`, `rooster/macos/Runner/AppDelegate.swift` |
 | Linux, every launcher | The desktop file's actions: ToggleMute, ToggleDeafen, Disconnect | `rooster/linux/flatpak/*.desktop`, `rooster/linux/debian/.../*.desktop` |
 | Linux, Ubuntu Dock / Dash to Dock / Plank | A LauncherEntry quicklist with labels that follow the call | `launcher_quicklist.dart` |
+| Android | A notification for as long as the call goes on | `android_call_service.dart`, `CallService.kt` |
 | Linux, any SNI tray | The tray menu | `voice_tray.dart` |
 | Chrome, Edge 116+, Firefox 151+ | A floating controls panel (Document Picture-in-Picture), from the call panel's pop-out button; Chrome 120+ also opens it when the tab is left mid-call | `browser_call_controls.dart`, `web/` |
 | Browsers with the Media Session call actions (Safari 18.4+, Chrome) | `togglemicrophone`, `hangup`, `setMicrophoneActive` | `web/browser_call_controls_web.dart` |
@@ -113,6 +114,23 @@ flips with every word, and the other surfaces would redraw for nothing).
   The rows are kept from one render to the next, so the avatars (blob URLs
   of the same circles the native overlay draws) do not reload.
 
+### Android
+
+- Android silences the microphone soon after an app leaves the screen, and may
+  end the app, unless it runs a foreground service of the `microphone` type.
+  `android_call_service.dart` follows the same watcher and runs one
+  (`CallService.kt`) from joining to leaving, with its notification: tapping it
+  opens the app. The controls are not in the notification yet.
+- The service starts with the app on screen, the only time Android gives it
+  the microphone. Without the permission to record it runs as
+  `mediaPlayback`, so the call is still heard, and takes the microphone type
+  when the app is back on screen (`MainActivity.onResume`), which is also
+  where the permission question returns to.
+- Swiping the app away from the recent apps stops the service.
+- Screen sharing keeps its own service (`flutter_background`, type
+  `mediaProjection`): that type needs the user's consent to capture, which a
+  plain call does not have.
+
 ## Checking by hand
 
 - Linux quicklist: `dbus-monitor --session "interface='com.canonical.Unity.LauncherEntry'"`
@@ -121,3 +139,6 @@ flips with every word, and the other surfaces would redraw for nothing).
   shows the menu.
 - Linux actions: `rooster --shortcut toggle_mute` (or `toggle_deafen`,
   `disconnect`) against a running instance.
+- Android: join a call, lock the phone for two minutes and keep talking; the
+  others must still hear you. `adb shell dumpsys activity services
+  com.pondlabs.rooster` lists `CallService` with its types.

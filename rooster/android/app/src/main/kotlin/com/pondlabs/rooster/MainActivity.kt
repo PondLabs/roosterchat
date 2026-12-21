@@ -28,6 +28,11 @@ class MainActivity: FlutterActivity() {
         registerMethods(flutterEngine, this);
     }
 
+    override fun onResume() {
+        super.onResume()
+        CallService.refresh(this)
+    }
+
     companion object {
         var engine: FlutterEngine? = null
         fun provideEngine(context: Context): FlutterEngine {
@@ -63,6 +68,22 @@ fun registerMethods(flutterEngine: FlutterEngine, activity: Activity) {
             }
             if(call.method == "isKeyboardOpen") {
                 result.success(isKeyboardOpen(activity));
+            }
+
+            if(call.method == "startCallService") {
+                try {
+                    CallService.start(activity.applicationContext,
+                        call.argument<String>("title")!!, call.argument<String>("channel")!!)
+                    result.success(null)
+                } catch (e: IllegalStateException) {
+                    // The app is not on screen.
+                    result.error("background", e.message, null)
+                }
+            }
+
+            if(call.method == "stopCallService") {
+                CallService.stop(activity.applicationContext)
+                result.success(null)
             }
 
             if(call.method == "openWidgetWindow") {

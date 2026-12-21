@@ -2411,6 +2411,8 @@
   "messageUpdateNotARelease": "a resposta não era uma versão",
   "messageUpdateNoAnswerSeconds": "sem resposta em {seconds} s",
   "messageUpdateNoAnswerMilliseconds": "sem resposta em {milliseconds} ms",
+  "labelAndroidCallNotification": "Você está em uma chamada",
+  "labelAndroidCallNotificationChannel": "Chamada em andamento",
   "labelVoiceControlMute": "Silenciar",
   "labelVoiceControlUnmute": "Dessilenciar",
   "labelVoiceControlDeafen": "Desativar áudio",
