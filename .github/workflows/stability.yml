@@ -22,6 +22,14 @@ on:
         default: true
   workflow_call:
     inputs:
+      desktop_platforms:
+        required: false
+        type: string
+        default: '["linux", "windows", "macos"]'
+      include_web:
+        required: false
+        type: boolean
+        default: true
       include_voice:
         required: false
         type: boolean
@@ -132,7 +140,7 @@ jobs:
 
   web:
     name: Stability (web desktop and mobile layouts)
-    if: github.event_name != 'workflow_dispatch' || inputs.include_web
+    if: github.event_name == 'pull_request' || inputs.include_web
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

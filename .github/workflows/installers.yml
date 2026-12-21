@@ -28,6 +28,10 @@ on:
         description: Take the builds from the release and attach the installers to it, rather than this run's artifacts
         type: boolean
         default: false
+      platforms:
+        description: JSON array of platforms to make installers for, from windows, linux, linux-arm64 and macos
+        type: string
+        default: '["windows", "linux", "linux-arm64", "macos"]'
   workflow_dispatch:
     inputs:
       version:
@@ -38,6 +42,10 @@ on:
         description: Take the builds from the release and attach the installers to it
         type: boolean
         default: true
+      platforms:
+        description: JSON array of platforms to make installers for, from windows, linux, linux-arm64 and macos
+        type: string
+        default: '["windows", "linux", "linux-arm64", "macos"]'
 
 jobs:
   installer:
@@ -45,48 +53,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: windows
-            os: windows
-            arch: x64
-            runner: windows-2025
-            build: windows-x64-release
-            ext: zip
-            installer: windows-x64-setup.exe
-          # A windows-arm64 row goes here (arch: arm64, which rooster.iss
-          # turns into ArchitecturesAllowed=arm64) once desktop-build.yml can
-          # make that build: Flutter 3.41.9 publishes no Dart SDK or engine
-          # for Windows arm64. Inno Setup packs an arm64 bundle on any
-          # Windows; nothing here runs the build.
-          # On the Intel runner: packing the disk image needs no arm64 (the
-          # app is built universal by desktop-build.yml; this only unpacks it
-          # and runs hdiutil), and GitHub's arm64 macOS runners are short:
-          # this job sat unclaimed for its fifteen minutes three times in a
-          # row on v1.45.5's run and was cancelled, which skips the publish.
-          - platform: macos
-            os: macos
-            arch: universal
-            runner: macos-15-intel
-            build: macos-universal-release
-            ext: zip
-            installer: macos-universal.dmg
-          - platform: linux
-            os: linux
-            arch: x64
-            runner: ubuntu-24.04
-            build: linux-x64-release
-            ext: tar.gz
-            installer: linux-x64-setup.sh
-          # On the arm64 runner, so trying the installer below installs a
-          # bundle this machine could run.
-          - platform: linux-arm64
-            os: linux
-            arch: arm64
-            runner: ubuntu-24.04-arm
-            build: linux-arm64-release
-            ext: tar.gz
-            installer: linux-arm64-setup.sh
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON(inputs.platforms) }}
+    # macOS on the Intel runner: packing the disk image needs no arm64 (the
+    # app is built universal by desktop-build.yml; this only unpacks it and
+    # runs hdiutil), and GitHub's arm64 macOS runners are short: this job sat
+    # unclaimed for its fifteen minutes three times in a row on v1.45.5's run
+    # and was cancelled. Linux arm64 on the arm64 runner, so trying the
+    # installer below installs a bundle this machine could run.
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'macos' && 'macos-15-intel' || matrix.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     permissions:
       contents: write
     defaults:
@@ -94,10 +68,30 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ inputs.version }}
-      BUILD: rooster-${{ inputs.version }}-${{ matrix.build }}
-      INSTALLER: rooster-${{ inputs.version }}-${{ matrix.installer }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # windows-arm64 goes here (arch=arm64, which rooster.iss turns into
+      # ArchitecturesAllowed=arm64) once desktop-build.yml can make that
+      # build: Flutter 3.41.9 publishes no Dart SDK or engine for Windows
+      # arm64. Inno Setup packs an arm64 bundle on any Windows; nothing here
+      # runs the build.
+      - name: Name the build and its installer
+        run: |
+          case '${{ matrix.platform }}' in
+            windows) os=windows arch=x64 ext=zip installer=-setup.exe ;;
+            macos) os=macos arch=universal ext=zip installer=.dmg ;;
+            linux) os=linux arch=x64 ext=tar.gz installer=-setup.sh ;;
+            linux-arm64) os=linux arch=arm64 ext=tar.gz installer=-setup.sh ;;
+            *) echo "no installer for ${{ matrix.platform }}" >&2; exit 1 ;;
+          esac
+          {
+            echo "TARGET_OS=$os"
+            echo "TARGET_ARCH=$arch"
+            echo "EXT=$ext"
+            echo "BUILD=rooster-$VERSION-$os-$arch-release"
+            echo "INSTALLER=rooster-$VERSION-$os-$arch$installer"
+          } >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -105,17 +99,17 @@ jobs:
         if: ${{ !inputs.attach }}
         uses: actions/download-artifact@v4
         with:
-          name: rooster-${{ inputs.version }}-${{ matrix.build }}
+          name: ${{ env.BUILD }}
           path: in
 
       - name: Fetch the release build from the release
         if: inputs.attach
         run: >-
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY"
-          --pattern "$BUILD.${{ matrix.ext }}" --dir in
+          --pattern "$BUILD.$EXT" --dir in
 
       - name: Windows installer
-        if: matrix.os == 'windows'
+        if: env.TARGET_OS == 'windows'
         shell: pwsh
         run: |
           7z x "in/$env:BUILD.zip" -oin | Out-Null
@@ -124,13 +118,13 @@ jobs:
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          & $iscc /Q "/DVersion=$env:VERSION" "/DArch=${{ matrix.arch }}" "/DSource=$PWD\in\$env:BUILD" `
+          & $iscc /Q "/DVersion=$env:VERSION" "/DArch=$env:TARGET_ARCH" "/DSource=$PWD\in\$env:BUILD" `
             "/DOutput=$PWD\dist" "/DOutputName=$($env:INSTALLER -replace '\.exe$', '')" `
             rooster/windows/installer/rooster.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: macOS disk image
-        if: matrix.os == 'macos'
+        if: env.TARGET_OS == 'macos'
         run: |
           ditto -x -k "in/$BUILD.zip" in/app
           mkdir -p dmg dist
@@ -140,7 +134,7 @@ jobs:
           hdiutil create -volname Rooster -srcfolder dmg -ov -format UDZO "dist/$INSTALLER"
 
       - name: Linux installer
-        if: matrix.os == 'linux'
+        if: env.TARGET_OS == 'linux'
         run: |
           tar -xzf "in/$BUILD.tar.gz" -C in
           mkdir -p payload dist
@@ -149,7 +143,7 @@ jobs:
           cp rooster/linux/flatpak/com.pondlabs.rooster.desktop payload/rooster.desktop
           cp rooster/linux/debian/usr/share/icons/hicolor/256x256/apps/rooster.png payload/rooster.png
           # What the bundle was built for; the script refuses another CPU.
-          echo "${{ matrix.arch }}" > payload/arch
+          echo "$TARGET_ARCH" > payload/arch
           tar -czf payload.tar.gz -C payload .
           cat rooster/linux/installer/setup.sh payload.tar.gz > "dist/$INSTALLER"
           chmod +x "dist/$INSTALLER"
@@ -159,7 +153,7 @@ jobs:
       # bundle is this runner's architecture, so the script lets it through;
       # claiming another makes it refuse.
       - name: Try the Linux installer
-        if: matrix.os == 'linux'
+        if: env.TARGET_OS == 'linux'
         run: |
           export HOME=$(mktemp -d)
           unset XDG_DATA_HOME DISPLAY WAYLAND_DISPLAY
@@ -171,11 +165,11 @@ jobs:
           sh "dist/$INSTALLER" --uninstall
           test ! -e "$HOME/.local/opt/Rooster"
           other=arm64
-          if [ "${{ matrix.arch }}" = arm64 ]; then other=x64; fi
+          if [ "$TARGET_ARCH" = arm64 ]; then other=x64; fi
           echo "$other" > payload/arch
           tar -czf other.tar.gz -C payload .
           cat rooster/linux/installer/setup.sh other.tar.gz > other-setup.sh
-          if sh other-setup.sh; then echo "the $other installer ran on ${{ matrix.arch }}" >&2; exit 1; fi
+          if sh other-setup.sh; then echo "the $other installer ran on $TARGET_ARCH" >&2; exit 1; fi
           test ! -e "$HOME/.local/opt/Rooster"
 
       - name: Upload the installer
