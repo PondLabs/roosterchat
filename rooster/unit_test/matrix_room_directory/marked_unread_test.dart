@@ -128,7 +128,10 @@ void main() {
 
     // Both the read marker of the timeline and "Mark as Read" end here.
     room.clearUnreadCountsLocally();
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+    // As long as it takes on a busy machine, not a fixed 10 ms.
+    for (var i = 0; i < 500 && markWrites(script).isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
 
     expect(markWrites(script).single.body, {'unread': false});
     expect(RoomPanelActions.showsUnreadDot(room), isFalse);
