@@ -1001,6 +1001,10 @@ class SunnySidePuttGame extends FlameGame {
   void update(double dt) {
     clock += dt;
     super.update(dt);
+    // Flame updates by 0 from inside a resize's layout, where the match's and
+    // the targeting's listeners may not rebuild. No time passed: the next
+    // frame does the work.
+    if (dt == 0) return;
     match.update(dt);
     targeting.validate(match);
     // A slot armed (or a picker opened) takes the green from the aim.

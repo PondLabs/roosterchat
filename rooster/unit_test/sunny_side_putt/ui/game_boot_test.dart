@@ -76,6 +76,36 @@ void main() {
     expect(match.hole, isNotNull);
   });
 
+  testWidgets('a resize with the scoreboard up tells the HUD after the layout',
+      (tester) async {
+    final course = stubCourse(id: 'stub-course', holeCount: 3);
+    final match = PuttMatch(
+      config: PuttConfig(
+        mode: GameMode.casual,
+        courses: [course],
+        catalog: {'stub-course': course},
+        scoreboardSeconds: 10,
+        seed: 31337,
+      ),
+    )..boot();
+    await tester.pumpWidget(MaterialApp(home: SunnySidePuttView(match: match)));
+    await tester.pump(const Duration(milliseconds: 50));
+    // The hole's clock runs out.
+    for (var i = 0; i < 100000 && match.phase == PuttPhase.holePlay; i++) {
+      match.engine.tickForward();
+    }
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(match.phase, PuttPhase.holeScoreboard);
+    expect(tester.takeException(), isNull);
+    // Flame updates the game by 0 from inside the resize's layout, where
+    // no widget may be marked dirty.
+    await tester.binding.setSurfaceSize(const Size(900, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(match.phase, PuttPhase.holeScoreboard);
+  });
+
   testWidgets('a paused match does not tick', (tester) async {
     final match = PuttMatch.solo();
     await tester.pumpWidget(MaterialApp(home: SunnySidePuttView(match: match)));
