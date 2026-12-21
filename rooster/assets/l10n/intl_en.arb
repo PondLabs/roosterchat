@@ -15492,6 +15492,18 @@
       "milliseconds": {}
     }
   },
+  "labelAndroidCallNotification": "You're in a call",
+  "@labelAndroidCallNotification": {
+    "description": "Title of the Android notification shown for as long as the user is in a call; tapping it opens the app",
+    "type": "text",
+    "placeholders": {}
+  },
+  "labelAndroidCallNotificationChannel": "Ongoing call",
+  "@labelAndroidCallNotificationChannel": {
+    "description": "Name of the Android notification category for the call the user is in, listed in the system's notification settings for the app",
+    "type": "text",
+    "placeholders": {}
+  },
   "labelVoiceControlMute": "Mute",
   "@labelVoiceControlMute": {
     "description": "Call control outside the window (taskbar thumbnail, Dock menu, tray) that mutes the microphone",
