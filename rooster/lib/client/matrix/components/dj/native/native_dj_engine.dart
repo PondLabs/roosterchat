@@ -213,7 +213,9 @@ class DjSongCache {
           return DjSong(
               path, Map<String, Object?>.from(info), Future<void>.value());
         }
-      } catch (_) {}
+      } catch (e, s) {
+        Log.onError(e, s, content: 'DJ booth: could not read a cached song');
+      }
     }
 
     // No record of a finished download: whatever is there under this key

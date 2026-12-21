@@ -419,7 +419,9 @@ class MatrixUrlPreviewComponent implements UrlPreviewComponent<MatrixClient> {
             );
           }
         }
-      } catch (_) {}
+      } catch (e, s) {
+        Log.onError(e, s, content: "Could not read the video of a link");
+      }
     }
 
     if (video != null) {
@@ -522,7 +524,9 @@ class MatrixUrlPreviewComponent implements UrlPreviewComponent<MatrixClient> {
           type: UrlDestinationType.image,
         );
       }
-    } catch (_) {}
+    } catch (e, s) {
+      Log.onError(e, s, content: "Could not read the photos of a link");
+    }
     return null;
   }
 

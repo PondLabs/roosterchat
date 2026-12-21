@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/diagnostic/speed_log/media_show_trace.dart';
 import 'package:rooster/utils/mime.dart';
 import 'package:flutter/foundation.dart';
@@ -303,6 +304,10 @@ class LODImageCompleter extends ImageStreamCompleter {
   void _failed(LODImageType type, Object error, StackTrace stack) {
     if (currentlyLoadedImage == LODImageType.thumbnail ||
         currentlyLoadedImage == LODImageType.fullres) {
+      // The picture stays as it is, so this is the only trace of it: GIFs
+      // stood still for a while and nothing said why.
+      Log.onError(error, stack,
+          content: "Could not load the ${type.name} of a picture");
       return;
     }
     final other =

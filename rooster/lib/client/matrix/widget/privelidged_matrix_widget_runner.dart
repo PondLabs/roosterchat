@@ -155,7 +155,9 @@ class PrivelidgedMatrixWidgetRunner implements MatrixWidgetApi {
 
         try {
           callback?.call(stateResult);
-        } catch (e) {}
+        } catch (e, s) {
+          Log.onError(e, s, content: "Could not pass an event to a widget");
+        }
       }
     } else {
       if (type == "m.room.redaction") {
@@ -180,7 +182,9 @@ class PrivelidgedMatrixWidgetRunner implements MatrixWidgetApi {
 
         try {
           callback?.call(eventResult);
-        } catch (e) {}
+        } catch (e, s) {
+          Log.onError(e, s, content: "Could not pass an event to a widget");
+        }
       }
     }
 
@@ -245,7 +249,9 @@ class PrivelidgedMatrixWidgetRunner implements MatrixWidgetApi {
 
         try {
           callback?.call(eventResult);
-        } catch (e) {}
+        } catch (e, s) {
+          Log.onError(e, s, content: "Could not pass an event to a widget");
+        }
       }
     }
   }
@@ -269,7 +275,9 @@ class PrivelidgedMatrixWidgetRunner implements MatrixWidgetApi {
 
       try {
         callback?.call(eventResult);
-      } catch (e) {}
+      } catch (e, s) {
+        Log.onError(e, s, content: "Could not pass an event to a widget");
+      }
     }
   }
 

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/utils/image/lod_image.dart';
 
 /// A 1x1 GIF that loops for ever: a red frame, then a blue one, 50 ms each.
@@ -46,6 +47,31 @@ void main() {
     expect(colors.length, greaterThan(4));
 
     stream.removeListener(listener);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a full picture that fails behind its thumbnail is logged',
+      (tester) async {
+    final provider = LODImageProvider(
+        id: 'broken',
+        loadThumbnail: () async => _gif,
+        loadFullRes: () async => throw StateError('no such picture'),
+        autoLoadFullRes: false);
+    final completer = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener((info, _) => info.dispose());
+    completer.addListener(listener);
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+
+    Log.log.clear();
+    await (completer.completer as LODImageCompleter).fetchFullRes();
+    expect(Log.log.map((e) => e.rawContent).join(),
+        contains('Could not load the fullres of a picture'));
+
+    completer.removeListener(listener);
     await tester.pump(const Duration(seconds: 1));
   });
 }

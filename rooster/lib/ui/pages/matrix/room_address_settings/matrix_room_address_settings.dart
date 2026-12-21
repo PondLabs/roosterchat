@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/client/matrix/extensions/matrix_client_extensions.dart';
 import 'package:rooster/client/matrix/matrix_room_permissions.dart';
 import 'package:rooster/ui/pages/matrix/room_address_settings/matrix_room_address_settings_view.dart';
@@ -45,7 +46,9 @@ class _MatrixRoomAddressSettingsState extends State<MatrixRoomAddressSettings> {
           await widget.matrixRoom.client.getLocalAliases(widget.matrixRoom.id);
 
       newAliases.addAll(localAliases);
-    } catch (_) {}
+    } catch (e, s) {
+      Log.onError(e, s, content: "Could not get the local room addresses");
+    }
 
     var altAliases = widget.matrixRoom.states["m.room.canonical_alias"]?[""]
         ?.content["alt_aliases"] as Iterable?;
