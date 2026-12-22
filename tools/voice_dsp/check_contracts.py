@@ -256,7 +256,7 @@ def check_params(problems):
         return
     camel = lambda name: re.sub(r"_(\w)", lambda m: m.group(1).upper(), name)
     fields, offsets, at = [], {}, 0
-    for name, ty in re.findall(r"pub (\w+): (u8|f32),", rust.group(1)):
+    for name, ty in re.findall(r"pub (\w+): (u8|u32|f32),", rust.group(1)):
         size = 1 if ty == "u8" else 4
         at = (at + size - 1) // size * size
         fields.append(camel(name))
@@ -271,7 +271,7 @@ def check_params(problems):
 
     worker_rel = "rooster/web/audio_dsp.worker.js"
     worker = read(worker_rel) or ""
-    written = {key: int(off) for off, key in re.findall(r"view\.set(?:Uint8|Float32)\((\d+), (?:num\()?p\.(\w+)", worker)}
+    written = {key: int(off) for off, key in re.findall(r"view\.set(?:Uint8|Uint32|Float32)\((\d+), (?:num\()?p\.(\w+)", worker)}
     written["inputScale"] = int(m.group(1)) if (m := re.search(r"view\.setFloat32\((\d+), I16_SCALE", worker)) else -1
     for key, off in offsets.items():
         if written.get(key) != off:

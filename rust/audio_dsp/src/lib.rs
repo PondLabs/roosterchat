@@ -8,6 +8,7 @@
 //!    what they leave and, for opening the gate, on the microphone too;
 //!    RNNoise alone suppresses while the model is loading or when it cannot
 //!    run,
+//!    `vocal` then puts back the pitched sounds they took for noise,
 //! 3. an input gate (manual threshold or VAD driven) plus a far-end ducker,
 //!    both told by `bleed` when the microphone holds nothing but what the
 //!    loudspeakers are playing; while a speech detector decides their gain
@@ -37,6 +38,7 @@ pub mod ffi;
 pub mod gate;
 pub mod highpass;
 pub mod resample;
+pub mod vocal;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,6 +49,7 @@ use gate::{BleedState, Gate, GateConfig, GateMode};
 use highpass::HighPass;
 use nnnoiseless::DenoiseState;
 use resample::Resampler;
+use vocal::VocalKeeper;
 
 pub const FRAME_SIZE: usize = DenoiseState::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 pub const NATIVE_RATE: usize = 48_000;
@@ -80,6 +83,9 @@ pub struct Params {
     pub gate_floor_db: f32,
     pub duck_depth_db: f32,
     pub duck_far_threshold_db: f32,
+    /// 0 = off, 1 = put back laughs, shouts, singing and other pitched sounds
+    /// the noise suppression removes (see `vocal`).
+    pub keep_vocal_sounds: u32,
 }
 
 impl Default for Params {
@@ -95,6 +101,7 @@ impl Default for Params {
             gate_floor_db: g.floor_db,
             duck_depth_db: g.duck_depth_db,
             duck_far_threshold_db: g.duck_far_threshold_db,
+            keep_vocal_sounds: 1,
         }
     }
 }
@@ -186,6 +193,7 @@ struct Shared {
     gate_floor_db: AtomicU32,
     duck_depth_db: AtomicU32,
     duck_far_threshold_db: AtomicU32,
+    keep_vocal_sounds: AtomicU32,
     /// 0 once DeepFilterNet has been given up on (`Dsp::disable_deep_filter`).
     deep_filter_allowed: AtomicU32,
 
@@ -241,6 +249,7 @@ impl Shared {
             gate_floor_db: AtomicU32::new(0),
             duck_depth_db: AtomicU32::new(0),
             duck_far_threshold_db: AtomicU32::new(0),
+            keep_vocal_sounds: AtomicU32::new(0),
             deep_filter_allowed: AtomicU32::new(1),
             render_mailbox: AtomicU32::new(0),
             render_band_mailbox: AtomicU32::new(0),
@@ -285,6 +294,7 @@ impl Shared {
         self.gate_floor_db.store(f2u(p.gate_floor_db), Ordering::Relaxed);
         self.duck_depth_db.store(f2u(p.duck_depth_db), Ordering::Relaxed);
         self.duck_far_threshold_db.store(f2u(p.duck_far_threshold_db), Ordering::Relaxed);
+        self.keep_vocal_sounds.store(p.keep_vocal_sounds, Ordering::Relaxed);
     }
 
     fn params(&self) -> Params {
@@ -298,6 +308,7 @@ impl Shared {
             gate_floor_db: u2f(self.gate_floor_db.load(Ordering::Relaxed)),
             duck_depth_db: u2f(self.duck_depth_db.load(Ordering::Relaxed)),
             duck_far_threshold_db: u2f(self.duck_far_threshold_db.load(Ordering::Relaxed)),
+            keep_vocal_sounds: self.keep_vocal_sounds.load(Ordering::Relaxed),
         }
     }
 
@@ -465,6 +476,8 @@ pub struct Dsp {
     denoise_raw: Box<DenoiseState<'static>>,
     /// What noise suppression leaves below the voice (`highpass`).
     highpass: HighPass,
+    /// Puts back the pitched sounds the model removes (`vocal`).
+    vocal: VocalKeeper,
     deep_filter: Option<Box<DeepFilter>>,
     /// The model's estimate of the speech-to-noise ratio of its last four
     /// blocks, oldest first (`dfn::DeepFilter::process`).
@@ -541,6 +554,7 @@ impl Dsp {
             denoise: DenoiseState::new(),
             denoise_raw: DenoiseState::new(),
             highpass: HighPass::new(highpass::CUTOFF_HZ, NATIVE_RATE as f32),
+            vocal: VocalKeeper::new(),
             deep_filter,
             recent_snr_db: [f32::NEG_INFINITY; 4],
             pending_model,
@@ -623,6 +637,7 @@ impl Dsp {
         self.denoise_raw = DenoiseState::new();
         self.warm_up_rnnoise();
         self.highpass.reset();
+        self.vocal.reset();
         self.gate.reset();
         self.gate.set_rate(NATIVE_RATE);
         self.mic_band.reset();
@@ -844,6 +859,7 @@ impl Dsp {
         self.gate.reset();
         self.gate.set_rate(NATIVE_RATE);
         self.highpass.reset();
+        self.vocal.reset();
         // A capture restart is usually a device change: a different
         // microphone hears the loudspeakers differently.
         self.bleed_render.reset();
@@ -1010,6 +1026,11 @@ impl Dsp {
             } else {
                 None
             };
+            if p.keep_vocal_sounds != 0 {
+                self.vocal.listen(&self.scratch_in);
+            } else {
+                self.vocal.reset();
+            }
             let v = match self.run_deep_filter() {
                 DeepFilterStep::Used => {
                     flags |= REPORT_FLAG_DEEP_FILTER;
@@ -1022,7 +1043,13 @@ impl Dsp {
                         poisoned = true;
                     }
                     let clean = self.denoise.process_frame(&mut self.scratch_vad, &self.scratch_out);
-                    self.gate_vad(clean, raw_vad)
+                    // RNNoise judged what the model left: what comes back is
+                    // not speech to it, and has to open the gate by itself.
+                    if p.keep_vocal_sounds != 0 && self.vocal.keep(&mut self.scratch_out) {
+                        1.0
+                    } else {
+                        self.gate_vad(clean, raw_vad)
+                    }
                 }
                 step => {
                     if matches!(step, DeepFilterStep::Failed) {

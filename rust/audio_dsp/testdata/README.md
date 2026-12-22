@@ -7,6 +7,7 @@
 | `media_dialogue_16k.wav` | dialogue from a video the user is watching | `tests/speaker_bleed.rs` |
 | `far_end_voice_16k.wav` | another participant's voice on playout | `tests/speaker_bleed.rs` |
 | `knuckles_on_table_16k.wav` | the user knocking on the table with their knuckles | `tests/impulsive_noise.rs`, `tests/background_noise.rs` |
+| `vocal_*_16k.wav` | the user giggling and screaming (below) | `tests/vocal_sounds.rs` |
 | `background_*_16k.wav` | noise in the user's room: claps, keyboards, a crowd, music (below) | `tests/background_noise.rs` |
 
 The three 16 kHz speech files are cuts of the **CMU_ARCTIC** databases: `bdl` (US
@@ -49,6 +50,13 @@ full scale (quieter where that cap binds):
 | `background_electronic_beat_16k.wav` | "Witch house sample.ogg", 0–3 s | Zanahary | CC0 |
 | `background_pop_song_16k.wav` | "Eternity Arcade - Lost in a Dream (vocal retro pop music made with AI).opus", 40–43 s | Eternity Arcade | CC BY 4.0 |
 
+The human sounds are cut and normalised the same way:
+
+| File | Recording | Author | Licence |
+|------|-----------|--------|---------|
+| `vocal_giggle_16k.wav` | "Giggle.ogg", 1–4 s | Lomond (freesound.org) | CC BY 3.0 |
+| `vocal_scream_16k.wav` | "Wilhelm Scream.ogg", 0–1.6 s | likely Sheb Wooley (USC SSE Library) | CC0 |
+
 Music, white, pink and brown noise, mains hum and synthetic knocks in the
 tests are made in `tests/common/mod.rs`, not fixtures.
 
@@ -86,6 +94,8 @@ See <http://festvox.org/cmu_arctic/> for the full databases.
 `background_pop_song_16k.wav` is "Lost in a Dream" by Eternity Arcade,
 licensed under CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>),
 from <https://commons.wikimedia.org/wiki/File:Eternity_Arcade_-_Lost_in_a_Dream_(vocal_retro_pop_music_made_with_AI).opus>;
-cut, mixed to mono, resampled and normalised as above. The other background
-recordings are CC0 or in the public domain (table above), and so is
+cut, mixed to mono, resampled and normalised as above. "Giggle" by Lomond is
+licensed under CC BY 3.0 (<https://creativecommons.org/licenses/by/3.0/>),
+from <https://commons.wikimedia.org/wiki/File:Giggle.ogg>; modified the same
+way. The other recordings are CC0 or in the public domain (table above), and so is
 `knuckles_on_table_16k.wav`.

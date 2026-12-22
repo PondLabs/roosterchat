@@ -24,8 +24,8 @@
 // processed. To the worklet once the DSP runs: {type: "ready"}.
 
 // Mirrors rust/audio_dsp/src/ffi.rs, like audio_dsp.js does.
-const ABI_VERSION = 3;
-const PARAMS_SIZE = 24;
+const ABI_VERSION = 4;
+const PARAMS_SIZE = 28;
 const REPORT_SIZE = 32;
 const BLOCK = 480;
 const I16_SCALE = 32768;
@@ -133,6 +133,7 @@ function applyParams() {
   view.setFloat32(12, num(p.gateFloorDb, -40), true);
   view.setFloat32(16, num(p.duckDepthDb, -20), true);
   view.setFloat32(20, num(p.duckFarThresholdDb, -45), true);
+  view.setUint32(24, p.keepVocalSounds ? 1 : 0, true);
   ex.rooster_dsp_set_params(handle, paramsPtr);
 }
 

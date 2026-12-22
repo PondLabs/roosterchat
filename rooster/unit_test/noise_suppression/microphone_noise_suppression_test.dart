@@ -61,6 +61,7 @@ class _Dsp extends UnsupportedAudioProcessingManager {
         gateThresholdDb: -50,
         farEndDucking: false,
         speakerBleed: false,
+        keepVocalSounds: false,
       );
 }
 

@@ -62,7 +62,7 @@ AudioProcessingManager createAudioProcessingManager() {
   return UnsupportedAudioProcessingManager();
 }
 
-/// Mirrors `audio_dsp::Params` (24 bytes).
+/// Mirrors `audio_dsp::Params` (28 bytes).
 final class DspParams extends Struct {
   @Uint8()
   external int noiseSuppression;
@@ -84,6 +84,10 @@ final class DspParams extends Struct {
   external double duckDepthDb;
   @Float()
   external double duckFarThresholdDb;
+
+  /// Put back laughs, shouts and singing. New in ABI 4.
+  @Uint32()
+  external int keepVocalSounds;
 }
 
 /// Mirrors `audio_dsp::Report` (32 bytes).
@@ -126,7 +130,7 @@ Pointer<T> _lookup<T extends NativeType>(DynamicLibrary library, String name) =>
 /// the call with WebRTC's suppressor already off and nothing of ours on the
 /// hook.
 class _Bindings {
-  static const expectedAbi = 3;
+  static const expectedAbi = 4;
 
   final int Function() abiVersion;
   final int Function() paramsSize;
@@ -585,6 +589,7 @@ class NativeAudioProcessingManager extends AudioProcessingManager {
     params.gateFloorDb = AudioDspSettings.gateFloorDb;
     params.duckDepthDb = AudioDspSettings.duckDepthDb;
     params.duckFarThresholdDb = AudioDspSettings.duckFarThresholdDb;
+    params.keepVocalSounds = s.keepVocalSounds ? 1 : 0;
   }
 
   void _poll() {

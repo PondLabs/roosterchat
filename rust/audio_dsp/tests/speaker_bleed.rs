@@ -37,6 +37,7 @@ fn shipping_defaults() -> Params {
     assert_eq!(p.gate_mode, 2, "automatic input sensitivity");
     assert_eq!(p.far_end_ducking, 1);
     assert_eq!(p.speaker_bleed, 1);
+    assert_eq!(p.keep_vocal_sounds, 1);
     assert_eq!(p.gate_threshold_db, -50.0);
     assert_eq!(p.gate_floor_db, -40.0);
     assert_eq!(p.duck_depth_db, -20.0);

@@ -4,6 +4,13 @@ Client-side noise suppression, input gate and far-end ducking for voice
 rooms. Everything runs on the user's own device before audio leaves the
 client. Browser support is a first-class target.
 
+Status (2026-12-22): "noise suppression kills too much sound". It did:
+DeepFilterNet takes every human sound that is not speech for noise. A
+giggle, a scream, a whistle and a voice at -50 dBFS left the client as
+silence. `src/vocal.rs` now puts pitched sounds the model removes back, on
+by default and switched by "Keep laughs, shouts and singing". See "Human
+sounds that are not speech".
+
 Status (2026-11-09): three ways the gate and the ducker took the user's own
 voice away, none of which showed in a level averaged over a sentence (see
 "The user's own voice"):
@@ -309,6 +316,8 @@ crate resamples). The worker hands unit-scale 480-sample blocks.
    last audio it heard, so a model that arrives mid-stream, one switched
    back on and one after the capture restarts run 20 blocks beside RNNoise
    before they are heard.
+   With `Params::keep_vocal_sounds`, `vocal.rs` then puts the microphone
+   back where the model removed a pitched sound, and opens the gate for it.
 4. Gate (`gate.rs`): manual threshold, or VAD-driven with hysteresis
    (open above 0.5, close below 0.3) *and* above a threshold it sets from
    the background level (see the status of 2026-10-10), 250 ms
@@ -418,9 +427,10 @@ What still comes through:
   restaurant) opens the gate a sixth of the time, half the time when loud.
   The input sensitivity slider, in manual mode, is the tool: above the
   other voices' level, below the user's.
-- **Singing and instruments.** The pop song, singing included, is removed
-  like any music. So would the user's own singing or playing be, with
-  suppression on.
+- **Music and animals that start up.** Music that plays without a break is
+  removed (the pop song, singing included), but a tune, a barking dog or a
+  crying child that stands out from the room has a pitch, and comes back
+  with the user's laughs ("Human sounds that are not speech").
 - **Noise as loud as the voice.** At 0 dB the voice loses up to 3 dB
   (piano, another person) and the gate misses up to 10 % of it.
 - **A knock on a quiet syllable** ("Impulsive noise" below).
@@ -478,6 +488,57 @@ What is still not perfect:
   detector to tell the user from the echo; the hold means 250 ms of echo
   after each of the user's own words is no longer ducked (the gate's hold
   already let it through).
+
+## Human sounds that are not speech
+
+Report (2026-12-22): "noise suppression kills too much sound".
+
+Measured at the shipping settings on recordings (ESC-50, CMU ARCTIC and
+Wikimedia Commons; the ESC-50 ones are not committed, their licence is
+non-commercial), in a room at -65 dBFS. Energy lost, the median of the
+recordings:
+
+| Sound | Before | Now |
+|---|---|---|
+| laughing (12) | 28.9 dB | 2.4 dB |
+| coughing (12) | 20.4 dB | 4.3 dB |
+| sneezing (12) | 24.3 dB | 5.8 dB |
+| screaming (3), whistling (1) | 95 dB | 0.0 dB |
+| talking, -24 dBFS (16) | 0.3 dB | 0.2 dB |
+| talking, -46 dBFS (16) | 3.0 dB, 42 % of it cut by 10 dB or more | 0.5 dB, 5 % |
+| dogs (6), a crying baby (6) | 27.4 and 84.9 dB | 0.2 dB |
+| a vacuum cleaner switched on, first 5 s (6) | 69.0 dB | 3.9 dB, heard for about the first second |
+| clapping, door knocks, typing, mouse clicks (6 each) | 62 to 93 dB | 62 to 93 dB |
+
+The model is trained to keep speech, and so is RNNoise, which kept the gate
+shut on what was left. Neither can say "that was a person": RNNoise calls a
+third of a laugh speech, and two thirds of a vacuum cleaner. Pitch can tell
+a laugh from the noises people complain about. `vocal.rs` puts the
+microphone back, and opens the gate, when
+
+- the sound has a pitch between 100 Hz and 3.2 kHz (normalised
+  autocorrelation over 0.7) for 30 ms, which is what the model's output
+  trails the microphone by, so nothing is cut off the start;
+- it stands 10 dB above the room, whose level follows a steady sound: a fan
+  never does, and a machine that starts does for about a second;
+- it is not ringing out (6 dB under a moment ago), as a table does after a
+  knock;
+- the model removed more than 8 dB of it. While it cleans speech nothing
+  comes back, and the numbers in "Background noise" stand, but for another
+  person talking as loud as the user: no longer cleaner than it came in
+  (SI-SDR -1.4 dB; it was 3.2).
+
+It lets go 400 ms after the last such sound, for the breaths between the
+bursts of a laugh; a key pressed in that time is heard.
+
+What is still not perfect:
+
+- **Sounds with a pitch that are not people**: music, dogs, a doorbell.
+  "Keep laughs, shouts and singing" off is the way back.
+- **The breathy parts of a laugh, a cough or a sneeze** have no pitch and
+  are still cut when they come first.
+- **RNNoise alone** (the model loading, or sitting out a busy machine): there
+  is nothing to compare, and nothing is put back.
 
 ## Impulsive noise
 
@@ -550,6 +611,8 @@ receiving no frames. That is the first thing to read when the meter is dead.
 | `rust/audio_dsp/tests/impulsive_noise.rs` | knocks on the table, alone and under speech, both suppressors side by side |
 | `rust/audio_dsp/tests/background_noise.rs` | eighteen noises alone and under speech, with what each has to keep doing |
 | `rust/audio_dsp/tests/voice_gate.rs` | what the gate and the ducker take from the user's own voice: the start of a sentence, talking while others are heard, a quiet voice, the latency |
+| `rust/audio_dsp/src/vocal.rs` | puts back the laughs, shouts and singing the model removes |
+| `rust/audio_dsp/tests/vocal_sounds.rs` | a giggle, a scream and a very quiet voice get through; a machine that starts humming does not for long |
 | `rust/audio_dsp/src/highpass.rs` | the 70 Hz high-pass after noise suppression |
 | `rust/audio_dsp/examples/process_wav.rs` | a recording through the DSP, for listening and measuring |
 | `third_party/flutter-webrtc/common/cpp/include/rooster_system_audio_reference.h` | system mix to `rooster_dsp_feed_reference`; `roosterStartSystemAudioReference` / `roosterStopSystemAudioReference` in `flutter_webrtc.cc` |
@@ -574,17 +637,19 @@ receiving no frames. That is the first thing to read when the meter is dead.
 | `tools/voice_dsp/` | the loops and the contracts check |
 
 Preferences: `voipNoiseSuppression`, `voipInputSensitivityAuto`,
-`voipInputSensitivityDb`, `voipFarEndDucking`, `voipSpeakerBleed`.
+`voipInputSensitivityDb`, `voipFarEndDucking`, `voipSpeakerBleed`,
+`voipKeepVocalSounds`.
 
 Vendored LiveKit and flutter-webrtc changes are marked `// ROOSTER`.
 
 ## Building and testing
 
 ```sh
-# 42 unit tests, 15 recording driven ones (tests/speaker_bleed.rs), 5 on
+# 52 unit tests, 15 recording driven ones (tests/speaker_bleed.rs), 5 on
 # knocking (tests/impulsive_noise.rs), 18 on background noise
-# (tests/background_noise.rs), 8 on bad samples (tests/non_finite.rs) and
-# 8 on the user's own voice (tests/voice_gate.rs)
+# (tests/background_noise.rs), 8 on bad samples (tests/non_finite.rs),
+# 8 on the user's own voice (tests/voice_gate.rs) and 3 on laughs, screams
+# and quiet voices (tests/vocal_sounds.rs)
 cargo test -p audio_dsp
 # every scenario with its measured numbers
 cargo test -p audio_dsp --test speaker_bleed -- --nocapture
@@ -637,6 +702,7 @@ tools/voice_dsp/native_noise_loop.sh
 | Talking while someone else talks or a stream plays is not turned down (headset; automatic, manual and no gate) | `tests/voice_gate.rs` | ci `test` |
 | The ducker takes the microphone 20 dB down for as long as the far end is heard and the user is silent, lets go when it stops, and does nothing when turned off | `tests/voice_gate.rs`, `gate` unit tests | ci `test` |
 | A voice at -42 dBFS gets through, and the gate is shut before it | `tests/voice_gate.rs` | ci `test` |
+| A giggle, a scream and a voice at -50 dBFS get through; with the setting off they do not | `tests/vocal_sounds.rs` | ci `test` |
 | The delay the DSP reports (`Dsp::latency`) is the delay in the audio, for every setting that changes it | `tests/voice_gate.rs` | ci `test` |
 | A model loading in the background takes over after its warm-up; a disabled one leaves RNNoise suppressing | `audio_dsp` unit tests | ci `test` |
 | In the app's own create path (FFI, model built in the background) DeepFilterNet takes over and suppresses | `native_dsp_test.dart` | ci `test` |
@@ -820,8 +886,8 @@ your speakers." within two seconds of the video starting.
 
 - Knocking: see "Impulsive noise" for what still gets through (a knock on
   a quiet syllable, muffled thumps).
-- Other people talking, singing, and noise as loud as the voice: see
-  "Background noise".
+- Other people talking and noise as loud as the voice: see "Background
+  noise". Music and animals: see "Human sounds that are not speech".
 - Size: DeepFilterNet brings tract and its 8 MB model into
   `librust_lib_rooster` (38 MB in a Linux release build, 30 MB stripped),
   and `audio_dsp.wasm` went from 0.5 to 24 MB, fetched by the web app when a call or the

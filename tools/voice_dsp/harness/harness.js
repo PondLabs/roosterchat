@@ -24,6 +24,7 @@
     gateFloorDb: -40,
     duckDepthDb: -20,
     duckFarThresholdDb: -45,
+    keepVocalSounds: true,
   };
   const off = { ...appDefaults, noiseSuppression: false, gateMode: 0, farEndDucking: false, speakerBleed: false };
 

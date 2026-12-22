@@ -1990,6 +1990,8 @@
   "labelThemeAmoled": "AMOLED",
   "labelSettingsCustomThemesDesktopAppNotice": "🎨 Deixe o Rooster com a sua cara com temas personalizados, instalados com um clique no aplicativo para computador.",
   "labelSettingsPickThemeArchive": "Escolha o arquivo compactado do tema",
+  "labelVoipKeepVocalSounds": "Manter risadas, gritos e canto",
+  "labelVoipKeepVocalSoundsDescription": "A supressão de ruído pode confundir esses sons com ruído e removê-los. Música, animais e outros sons com tom definido também passam. Desligue para remover o máximo possível.",
   "labelVoipInputSensitivityAuto": "Sensibilidade de entrada automática",
   "labelVoipInputSensitivityAutoDescription": "Só transmite quando detecta fala. Desligue para definir o limite por conta própria.",
   "labelVoipInputSensitivity": "Sensibilidade de entrada",
