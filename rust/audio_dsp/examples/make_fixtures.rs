@@ -47,6 +47,10 @@ const BACKGROUNDS: [(&str, f32, f32); 11] = [
     ("pop_song", 40.0, 43.0),
 ];
 
+/// Human sounds that are not speech, cut the same way
+/// (`vocal_<name>_16k.wav`).
+const VOCALS: [(&str, f32, f32); 2] = [("giggle", 1.0, 4.0), ("scream", 0.0, 1.6)];
+
 fn main() {
     let testdata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata");
     let sources = testdata.join("sources");
@@ -102,7 +106,9 @@ fn main() {
         rms_dbfs(&knuckles)
     );
 
-    for (name, from_s, to_s) in BACKGROUNDS {
+    let backgrounds = BACKGROUNDS.iter().map(|b| ("background", b));
+    let vocals = VOCALS.iter().map(|v| ("vocal", v));
+    for (kind, &(name, from_s, to_s)) in backgrounds.chain(vocals) {
         let path = sources.join(format!("{name}_16k.wav"));
         let (rate, samples) = read_wav_pcm16(&std::fs::read(&path).unwrap_or_else(|e| {
             panic!("{}: {e}", path.display());
@@ -112,7 +118,7 @@ fn main() {
         let to = ((to_s * RATE as f32) as usize).min(samples.len());
         let mut cut = samples[from..to].to_vec();
         normalise(&mut cut, TARGET_DBFS);
-        let path = testdata.join(format!("background_{name}_16k.wav"));
+        let path = testdata.join(format!("{kind}_{name}_16k.wav"));
         std::fs::write(&path, write_wav_pcm16(RATE, &cut)).unwrap();
         println!(
             "{}: {:.1} s, {:.1} dBFS RMS",

@@ -40,6 +40,18 @@ class _VoipAudioProcessingSettingsState
   String get labelVoipNoiseSuppressionDescription =>
       NoiseSuppressionButton.labelVoipNoiseSuppressionDescription;
 
+  String get labelVoipKeepVocalSounds => Intl.message(
+      "Keep laughs, shouts and singing",
+      name: "labelVoipKeepVocalSounds",
+      desc:
+          "Label for the toggle, under noise suppression, that stops it from removing human sounds that are not speech");
+
+  String get labelVoipKeepVocalSoundsDescription => Intl.message(
+      "Noise suppression can mistake these for noise and remove them. Music, pets and other sounds with a clear pitch come through too. Turn this off to remove as much as possible.",
+      name: "labelVoipKeepVocalSoundsDescription",
+      desc:
+          "Describes the toggle that keeps laughs, shouts and singing while noise suppression is on");
+
   String get labelVoipInputSensitivityAuto => Intl.message(
       "Automatic input sensitivity",
       name: "labelVoipInputSensitivityAuto",
@@ -267,7 +279,14 @@ class _VoipAudioProcessingSettingsState
           preference: preferences.voipNoiseSuppression,
           title: labelVoipNoiseSuppression,
           description: labelVoipNoiseSuppressionDescription,
+          onChanged: (_) => setState(() {}),
         ),
+        if (preferences.voipNoiseSuppression.value)
+          BooleanPreferenceToggle(
+            preference: preferences.voipKeepVocalSounds,
+            title: labelVoipKeepVocalSounds,
+            description: labelVoipKeepVocalSoundsDescription,
+          ),
         BooleanPreferenceToggle(
           preference: preferences.voipInputSensitivityAuto,
           title: labelVoipInputSensitivityAuto,

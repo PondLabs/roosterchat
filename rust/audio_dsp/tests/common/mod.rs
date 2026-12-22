@@ -74,6 +74,17 @@ pub fn knuckles_on_table() -> Vec<f32> {
     fixture_48k(include_bytes!("../../testdata/knuckles_on_table_16k.wav"))
 }
 
+/// The user making a sound that is not speech (`testdata/vocal_*`, see its
+/// README), at 48 kHz, -20 dBFS RMS.
+pub fn vocal(name: &str) -> Vec<f32> {
+    let bytes: &[u8] = match name {
+        "giggle" => include_bytes!("../../testdata/vocal_giggle_16k.wav"),
+        "scream" => include_bytes!("../../testdata/vocal_scream_16k.wav"),
+        other => panic!("no vocal recording {other}"),
+    };
+    fixture_48k(bytes)
+}
+
 /// One of the background noise recordings (`testdata/background_*`,
 /// see its README), at 48 kHz, -20 dBFS RMS.
 pub fn background(name: &str) -> Vec<f32> {

@@ -674,6 +674,11 @@ class Preferences {
   BoolPreference voipSpeakerBleed =
       BoolPreference("voip_speaker_bleed", defaultValue: true);
 
+  /// Let the laughs, shouts, singing and other pitched sounds through that
+  /// noise suppression would remove; see docs/voice-audio-processing.md.
+  BoolPreference voipKeepVocalSounds =
+      BoolPreference("voip_keep_vocal_sounds", defaultValue: true);
+
   /// Play other people's screen shares as soon as they start, instead of
   /// waiting for "Watch stream" (issue #50).
   BoolPreference voipAutoWatchScreenShares =

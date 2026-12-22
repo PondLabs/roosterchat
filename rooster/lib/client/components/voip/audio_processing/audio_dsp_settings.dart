@@ -26,12 +26,17 @@ class AudioDspSettings {
   /// Close the gate on loudspeaker bleed (rust/audio_dsp `bleed`).
   final bool speakerBleed;
 
+  /// Put back laughs, shouts, singing and other pitched sounds noise
+  /// suppression takes for noise (rust/audio_dsp `vocal`).
+  final bool keepVocalSounds;
+
   const AudioDspSettings({
     required this.noiseSuppression,
     required this.gateAuto,
     required this.gateThresholdDb,
     required this.farEndDucking,
     required this.speakerBleed,
+    required this.keepVocalSounds,
   });
 
   factory AudioDspSettings.fromPreferences() => AudioDspSettings(
@@ -40,6 +45,7 @@ class AudioDspSettings {
         gateThresholdDb: preferences.voipInputSensitivityDb.value,
         farEndDucking: preferences.voipFarEndDucking.value,
         speakerBleed: preferences.voipSpeakerBleed.value,
+        keepVocalSounds: preferences.voipKeepVocalSounds.value,
       );
 
   int get gateMode => gateAuto ? gateModeAuto : gateModeManual;
@@ -54,6 +60,7 @@ class AudioDspSettings {
         "gateFloorDb": gateFloorDb,
         "duckDepthDb": duckDepthDb,
         "duckFarThresholdDb": duckFarThresholdDb,
+        "keepVocalSounds": keepVocalSounds,
       };
 
   @override
@@ -63,11 +70,12 @@ class AudioDspSettings {
       other.gateAuto == gateAuto &&
       other.gateThresholdDb == gateThresholdDb &&
       other.farEndDucking == farEndDucking &&
-      other.speakerBleed == speakerBleed;
+      other.speakerBleed == speakerBleed &&
+      other.keepVocalSounds == keepVocalSounds;
 
   @override
-  int get hashCode => Object.hash(
-      noiseSuppression, gateAuto, gateThresholdDb, farEndDucking, speakerBleed);
+  int get hashCode => Object.hash(noiseSuppression, gateAuto, gateThresholdDb,
+      farEndDucking, speakerBleed, keepVocalSounds);
 }
 
 /// Snapshot of what the DSP is doing, polled about ten times a second while a

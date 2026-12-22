@@ -54,4 +54,7 @@ commons restaurant "Restaurant ambience.ogg"
 commons piano "Beethowen-sonata32-musopen-maintheme.ogg"
 commons electronic_beat "Witch house sample.ogg"
 commons pop_song "Eternity Arcade - Lost in a Dream (vocal retro pop music made with AI).opus"
+# Human sounds that are not speech (tests/vocal_sounds.rs).
+commons giggle "Giggle.ogg"
+commons scream "Wilhelm Scream.ogg"
 echo "sources in $dir"

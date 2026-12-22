@@ -2,13 +2,14 @@
 //! client, for listening to and for measuring outside the tests.
 //!
 //!   cargo run -p audio_dsp --release --example process_wav -- \
-//!       <in.wav> <out.wav> [--rnnoise] [--no-gate] [--no-ns] [--blocks <csv>]
+//!       <in.wav> <out.wav> [--rnnoise] [--no-gate] [--no-ns] [--strict] [--blocks <csv>]
 //!
 //! `in.wav` is mono PCM16 at 48 kHz. The shipping settings are used unless
 //! told otherwise: `--rnnoise` keeps DeepFilterNet out (RNNoise alone, as
 //! before it), `--no-gate` turns the input gate off, `--no-ns` noise
-//! suppression. `--blocks` writes one line per 10 ms block: the level after
-//! noise suppression, the speech probability, whether the gate was open,
+//! suppression, `--strict` keeps laughs, singing and other pitched sounds out
+//! (`Params::keep_vocal_sounds`). `--blocks` writes one line per 10 ms block:
+//! the level after noise suppression, the speech probability, whether the gate was open,
 //! the gain it applied, the report flags and DeepFilterNet's estimate of
 //! the speech-to-noise ratio.
 
@@ -29,7 +30,7 @@ fn main() {
         .map(|(_, a)| a)
         .collect();
     if files.len() != 2 {
-        eprintln!("usage: process_wav <in.wav> <out.wav> [--rnnoise] [--no-gate] [--no-ns] [--blocks <csv>]");
+        eprintln!("usage: process_wav <in.wav> <out.wav> [--rnnoise] [--no-gate] [--no-ns] [--strict] [--blocks <csv>]");
         std::process::exit(2);
     }
     let (rate, mut samples) = read_wav_pcm16(&std::fs::read(files[0]).expect("read input"));
@@ -41,6 +42,9 @@ fn main() {
     }
     if flag("--no-ns") {
         params.noise_suppression = 0;
+    }
+    if flag("--strict") {
+        params.keep_vocal_sounds = 0;
     }
     let load = if flag("--rnnoise") {
         ModelLoad::Never

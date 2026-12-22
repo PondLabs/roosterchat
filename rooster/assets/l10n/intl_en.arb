@@ -12828,6 +12828,18 @@
     "type": "text",
     "placeholders": {}
   },
+  "labelVoipKeepVocalSounds": "Keep laughs, shouts and singing",
+  "@labelVoipKeepVocalSounds": {
+    "description": "Label for the toggle, under noise suppression, that stops it from removing human sounds that are not speech",
+    "type": "text",
+    "placeholders": {}
+  },
+  "labelVoipKeepVocalSoundsDescription": "Noise suppression can mistake these for noise and remove them. Music, pets and other sounds with a clear pitch come through too. Turn this off to remove as much as possible.",
+  "@labelVoipKeepVocalSoundsDescription": {
+    "description": "Describes the toggle that keeps laughs, shouts and singing while noise suppression is on",
+    "type": "text",
+    "placeholders": {}
+  },
   "labelVoipInputSensitivityAuto": "Automatic input sensitivity",
   "@labelVoipInputSensitivityAuto": {
     "description": "Label for the toggle that lets voice detection decide when the microphone transmits",
