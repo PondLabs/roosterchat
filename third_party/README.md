@@ -800,3 +800,8 @@ eliminates O(U*(D+C)) / O(R²) / O(E²) quadratic joins in `getUserDeviceKeys`,
 single `IN` query, converts single-column read-modify-write setters into direct
 SQL `UPDATE`s, removes redundant inner `SAVEPOINT`s on single inserts, and
 coalesces `timeline_fragment_data` updates once per room per transaction.
+
+Both databases move state to where important state is kept when its type joins
+`importantStateEvents` (`_moveNewlyImportantStates`, run by `getRoomList`).
+Without it, state stored before the update that made the type important is read
+by neither side and never sent again: v1.50.1 hid every space's sounds.
