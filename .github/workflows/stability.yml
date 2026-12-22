@@ -52,7 +52,10 @@ jobs:
     # macOS on Intel: GitHub is short of arm64 macOS runners and cancelled this
     # job three times in a row on #362 without starting it.
     runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'macos' && 'macos-15-intel' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    # The Intel Macs are slow: 49 and 58 minutes when it passed, and v1.51.2
+    # ran out of an hour with every test green. A cancelled job does not save
+    # its Rust cache, so the next one is as slow.
+    timeout-minutes: ${{ matrix.platform == 'macos' && 100 || 60 }}
     defaults:
       run:
         shell: bash
