@@ -679,9 +679,49 @@ class MatrixSdkDatabase extends DatabaseApi with DatabaseFileStorage {
     return room;
   }
 
+  /// ROOSTER: moves the state an older version stored as unimportant, of a
+  /// type that is one of [Client.importantStateEvents] now, to where important
+  /// state is read. It was read by neither side otherwise: the rooms load
+  /// without it, and [getUnimportantRoomEventStatesForRoom] leaves the
+  /// important types out. State already stored as important is newer and stays.
+  Future<void> _moveNewlyImportantStates(Client client) async {
+    try {
+      final keys = (await _nonPreloadRoomStateBox.getAllKeys())
+          .where(
+            (key) => client.importantStateEvents
+                .contains(TupleKey.fromString(key).parts[1]),
+          )
+          .toList();
+      if (keys.isEmpty) return;
+
+      final states = await _nonPreloadRoomStateBox.getAll(keys);
+      final newer = (await _preloadRoomStateBox.getAllKeys()).toSet();
+      await transaction(() async {
+        for (var i = 0; i < keys.length; i++) {
+          final state = states[i];
+          if (state != null && !newer.contains(keys[i])) {
+            await _preloadRoomStateBox.put(keys[i], copyMap(state));
+          }
+          await _nonPreloadRoomStateBox.delete(keys[i]);
+        }
+      });
+    } catch (e, s) {
+      // The rooms still load, and the next start tries again.
+      Logs().e('Could not move the newly important room states', e, s);
+    } finally {
+      // IndexedDB's `getAllValues` pairs the keys with the values by their
+      // order, and the keys put above are cached after the others, not in
+      // the store's order. After a failure the cache may hold what was not
+      // stored.
+      _preloadRoomStateBox.clearQuickAccessCache();
+      _nonPreloadRoomStateBox.clearQuickAccessCache();
+    }
+  }
+
   @override
   Future<List<Room>> getRoomList(Client client) =>
       runBenchmarked<List<Room>>('Get room list from store', () async {
+        await _moveNewlyImportantStates(client); // ROOSTER
         final rooms = <String, Room>{};
 
         final rawRooms = await _roomsBox.getAllValues();

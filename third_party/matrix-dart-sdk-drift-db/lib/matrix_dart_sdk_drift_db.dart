@@ -606,9 +606,47 @@ class MatrixSdkDriftDatabase implements DatabaseApi {
     });
   }
 
+  /// ROOSTER: moves the state an older version stored as unimportant, of a
+  /// type that is one of [Client.importantStateEvents] now, to where important
+  /// state is read. It was read by neither side otherwise: the rooms load
+  /// without it, and [getUnimportantRoomEventStatesForRoom] leaves the
+  /// important types out. State already stored as important is newer and stays.
+  Future<void> _moveNewlyImportantStates(Client client) async {
+    try {
+      await db.transaction(() async {
+        final types = client.importantStateEvents;
+        final states = await (db.select(db.nonPreloadRoomState)
+              ..where((tbl) => tbl.type.isIn(types)))
+            .get();
+        if (states.isEmpty) return;
+
+        await db.batch((batch) {
+          batch.insertAll(
+            db.preloadRoomState,
+            [
+              for (final state in states)
+                PreloadRoomStateCompanion.insert(
+                    roomId: state.roomId,
+                    type: state.type,
+                    stateKey: state.stateKey,
+                    content: state.content),
+            ],
+            mode: InsertMode.insertOrIgnore,
+          );
+          batch.deleteWhere(
+              db.nonPreloadRoomState, (tbl) => tbl.type.isIn(types));
+        });
+      });
+    } catch (e, s) {
+      // The rooms still load, and the next start tries again.
+      Logs().e('Could not move the newly important room states', e, s);
+    }
+  }
+
   @override
   Future<List<Room>> getRoomList(Client client) async {
     return runBenchmarked("Get room list", () async {
+      await _moveNewlyImportantStates(client); // ROOSTER
       final rooms = <String, Room>{};
 
       await db.transaction(() async {
