@@ -49,7 +49,9 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.desktop_platforms || '["linux", "windows", "macos"]') }}
-    runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    # macOS on Intel: GitHub is short of arm64 macOS runners and cancelled this
+    # job three times in a row on #362 without starting it.
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'macos' && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -65,6 +67,10 @@ jobs:
           channel: stable
           cache: true
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # macOS builds are universal. Two plugins build with cargokit at the
+          # same time, and each would install the missing target: one fails.
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
       - name: Select Xcode
         if: runner.os == 'macOS'
