@@ -144,6 +144,10 @@ jobs:
       # cargokit builds librust_lib_rooster with cargo during the Flutter build
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # macOS builds are universal. Two plugins build with cargokit at the
+          # same time, and each would install the missing target: one fails.
+          targets: ${{ env.TARGET_OS == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       # The image still defaults to Xcode 16, but connectivity_plus 7.1 calls
       # NWPath.isUltraConstrained, which only the macOS 26 SDK has (it needs
