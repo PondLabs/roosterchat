@@ -1,0 +1,34 @@
+# When GitHub had no macOS runner for a release (ci.yml), deploys the web app
+# anyway and re-runs the macOS jobs until one takes them, so the Mac files
+# join the release without anyone watching. See tools/ci/finish_macos_release.sh.
+name: macos-retry
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+# One at a time: a re-run that ends may start this again while the first is
+# still looking after it.
+concurrency:
+  group: macos-retry
+  cancel-in-progress: false
+
+jobs:
+  finish:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Re-run the macOS jobs no machine took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: tools/ci/finish_macos_release.sh "$RUN"

@@ -1,5 +1,6 @@
 # The landing page and the web app, at https://pondlabs.github.io/roosterchat/
-# and .../roosterchat/app/. Successful main CI redeploys both.
+# and .../roosterchat/app/. Successful main CI redeploys both;
+# macos-retry.yml does when only the macOS jobs are missing.
 name: pages
 
 on:
