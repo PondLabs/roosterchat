@@ -6,8 +6,8 @@ name: ci
 # GitHub release waits for all of them and the stability workload, except
 # macOS's: those files join the release when they are done (publish-macos).
 # GitHub is often short of macOS runners and cancels a job none took, which
-# kept Windows and Linux waiting for hours. When that happens, "Re-run failed
-# jobs" on the run finishes the release. No Windows arm64 build yet: Flutter 3.41.9 publishes no Dart SDK
+# kept Windows and Linux waiting for hours. When that happens, macos-retry.yml
+# re-runs them until one does ("Re-run failed jobs" on the run does the same). No Windows arm64 build yet: Flutter 3.41.9 publishes no Dart SDK
 # or engine for it (see desktop-build.yml); Windows on Arm runs the x64
 # build under emulation, as it always has.
 # The debug bundles only run when the workflow is
@@ -81,7 +81,7 @@ jobs:
       - name: Verify locked CEF release inputs
         run: |
           python3 tools/cef_runtime.py validate-lock
-          python3 -m unittest tools.test_cef_runtime tools.test_cef_host_contract tools.test_check_bundle_arch tools.test_update_manifest
+          python3 -m unittest tools.test_cef_runtime tools.test_cef_host_contract tools.test_check_bundle_arch tools.test_update_manifest tools.test_finish_macos_release
 
       - name: Setup Rust
         if: steps.find.outputs.rust_crates != '' || steps.find.outputs.dart == 'true'

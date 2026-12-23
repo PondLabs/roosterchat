@@ -65,7 +65,10 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platforms) }}
     # GitHub's own runners. The arm64 images build arm64 natively.
-    runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'windows-arm64' && 'windows-11-arm' || matrix.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || matrix.platform == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    # macOS on Intel, like its stability check and installer: the build is
+    # universal either way, and no arm64 Mac took this job in 15 minutes on
+    # v1.51.2, or three times in a row on v1.51.3.
+    runs-on: ${{ matrix.platform == 'windows' && 'windows-2025' || matrix.platform == 'windows-arm64' && 'windows-11-arm' || matrix.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || matrix.platform == 'macos' && 'macos-15-intel' || 'ubuntu-24.04' }}
     env:
       # The operating system and CPU architecture the platform name stands
       # for. Flutter builds macOS release binaries for both architectures.
