@@ -17,8 +17,11 @@ Windows and Linux do not wait for macOS: GitHub is often short of macOS
 runners and cancels a job that none took. The release goes out with the
 Windows and Linux files, and `publish-macos` adds the macOS ones once they are
 built and tested, usually within the hour. Until then a Mac says nothing about
-the new version. When the macOS jobs failed or were cancelled, "Re-run failed
-jobs" on the run (`gh run rerun <id> --failed`) finishes the release.
+the new version. When no runner took the macOS jobs, `macos-retry.yml` deploys
+the web app and re-runs them until one does, up to twelve times
+(`tools/ci/finish_macos_release.sh`). When they really failed, or it gave up,
+"Re-run failed jobs" on the run (`gh run rerun <id> --failed`) finishes the
+release.
 
 The release also carries `update.json`, written by `tools/update_manifest.py`
 (and written again when the macOS files join): the
