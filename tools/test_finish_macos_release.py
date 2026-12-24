@@ -53,7 +53,9 @@ class FinishMacosReleaseTest(unittest.TestCase):
             state.write_text(json.dumps({"attempts": attempts, "newest": newest, "did": []}))
             env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "GH_REPO": "o/r",
                    "PAUSE_SECONDS": "0", "TRIES": str(tries)}
-            code = subprocess.run(["bash", str(SCRIPT), "7"], env=env, capture_output=True).returncode
+            # As macos-retry.yml runs it: not through bash, which hid that the
+            # script could not be executed.
+            code = subprocess.run([str(SCRIPT), "7"], env=env, capture_output=True).returncode
             return code, json.loads(state.read_text())["did"]
 
     def test_retries_until_a_mac_takes_the_job(self):
