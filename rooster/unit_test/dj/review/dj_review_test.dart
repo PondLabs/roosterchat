@@ -337,7 +337,7 @@ void main() {
 
   test('R8: part assembler inflates without a size limit (gzip bomb)', () {
     final json = '{"t":"x","pad":"${'0' * (40 * 1024 * 1024)}"}';
-    final packed = base64.encode(GZipEncoder().encode(utf8.encode(json))!);
+    final packed = base64.encode(GZipEncoder().encode(utf8.encode(json)));
     final n = (packed.length / DjProtocol.partChars).ceil();
     expect(n, lessThanOrEqualTo(DjProtocol.maxParts));
     final assembler = DjPartAssembler();

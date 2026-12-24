@@ -158,23 +158,6 @@ void main() {
     );
   });
 
-  test('validation switch and fault injection controls are gone', () {
-    // The cutover removed `--cef-validation`, `--cef-fault`, `FaultPoint`,
-    // and `parseFaultPoint`: recovery is driven only by real host
-    // observations. The lifecycle still classifies a real host crash without
-    // any injection hook.
-    final lifecycle = RuntimeLifecycle();
-    lifecycle.start(0);
-    lifecycle.hostReady(0);
-    final events = lifecycle.reportFailure(
-      FailureClass.hostCrash,
-      1,
-      message: 'real host exit',
-    );
-    expect(events.first.kind.type, RuntimeEventType.failure);
-    expect(events.first.kind.failure?.kind, FailureClass.hostCrash);
-  });
-
   test('diagnostics use the stable snake_case wire vocabulary', () {
     final lifecycle = RuntimeLifecycle();
     lifecycle.start(0);
@@ -210,5 +193,74 @@ void main() {
     expect(failure.message, isNot(contains('https://')));
     expect(failure.message, isNot(contains('abc')));
     expect(failure.rawStatus, isNot(contains('private')));
+  });
+
+  test('two renderer recoveries then terminal surface_failed', () {
+    final lifecycle = RuntimeLifecycle();
+    lifecycle.start(0);
+    lifecycle.hostReady(0);
+    lifecycle.registerSurface(const SurfaceId(1), _spec());
+    lifecycle.reportSurfaceFailure(
+      const SurfaceId(1),
+      FailureClass.rendererCrash,
+      1,
+      message: 'first',
+    );
+    lifecycle.reportSurfaceFailure(
+      const SurfaceId(1),
+      FailureClass.rendererCrash,
+      2,
+      message: 'second',
+    );
+    final third = lifecycle.reportSurfaceFailure(
+      const SurfaceId(1),
+      FailureClass.rendererCrash,
+      3,
+      message: 'third',
+    );
+    expect(
+      third.any(
+        (event) => event.kind.type == RuntimeEventType.surfaceFailed,
+      ),
+      isTrue,
+    );
+  });
+
+  test('GPU failure degrades to CPU and pins after two failures', () {
+    final lifecycle = RuntimeLifecycle();
+    lifecycle.start(0);
+    lifecycle.hostReady(0);
+    lifecycle.registerSurface(const SurfaceId(1), _spec());
+    lifecycle.reportFailure(FailureClass.gpuCrash, 1, message: 'gpu');
+    expect(lifecycle.state, RuntimeState.degraded);
+    expect(lifecycle.gpuDisabled, isFalse);
+    lifecycle.reportFailure(FailureClass.gpuCrash, 2, message: 'gpu');
+    expect(lifecycle.gpuDisabled, isTrue);
+  });
+
+  test('host retry budgets and terminal states are enforced', () {
+    final lifecycle = RuntimeLifecycle();
+    lifecycle.start(0);
+    lifecycle.hostReady(0);
+    lifecycle.registerSurface(const SurfaceId(1), _spec());
+    for (var i = 0; i < 3; i++) {
+      lifecycle.reportFailure(
+        FailureClass.hostCrash,
+        i + 1,
+        message: 'host $i',
+      );
+      expect(lifecycle.state, RuntimeState.restarting);
+    }
+    lifecycle.reportFailure(
+      FailureClass.hostCrash,
+      4,
+      message: 'over budget',
+    );
+    expect(lifecycle.state, RuntimeState.failed);
+    // Manual retry starts one fresh epoch and one attempt.
+    final epoch = lifecycle.runtimeEpoch;
+    lifecycle.retry(5);
+    expect(lifecycle.runtimeEpoch, epoch + 1);
+    expect(lifecycle.state, RuntimeState.starting);
   });
 }

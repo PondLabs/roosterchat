@@ -4,6 +4,8 @@
 // make every later launch in that channel a silent no-op.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' as matrix;
 import 'package:rooster/client/components/call_activity/call_activity_component.dart';
@@ -94,6 +96,34 @@ class _Room implements MatrixRoom {
   matrix.Room get matrixRoom => _sdk;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountedTransport implements CallActivityTransport {
+  bool disposed = false;
+
+  /// Holds every message until it completes, as a dead connection does.
+  Completer<void>? sending;
+
+  @override
+  String get selfIdentity => '$_self:DEVICE';
+  @override
+  Future<void> send(Map<String, Object?> message, {List<String>? to}) async {
+    if (message['t'] == CallActivityMessageType.join) return;
+    await sending?.future;
+  }
+
+  @override
+  Stream<CallActivityIncoming> get incoming => const Stream.empty();
+  @override
+  Stream<String> get participantJoined => const Stream.empty();
+  @override
+  Stream<String> get participantLeft => const Stream.empty();
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+  @override
+  bool isPresent(String identity) => true;
+  @override
+  Future<void> dispose() async => disposed = true;
 }
 
 void main() {
@@ -304,6 +334,55 @@ void main() {
     expect(component.sessionOf(firstId), isNull);
     expect(component.liveSessions().map((s) => s.sessionId), [alice],
         reason: 'the room state is the truth again');
+  });
+
+  // The transport listens to the call's room. One was made for every sync that
+  // touched the activity's state, and only the ones a session took were ever
+  // closed.
+  test('a sync with nothing new to follow leaves no transport behind',
+      () async {
+    final transports = <_CountedTransport>[];
+    component = MatrixCallActivityComponent(_Client(), room,
+        clock: HomeserverClock(localNow: () => now), ownCallTransport: () {
+      transports.add(_CountedTransport());
+      return transports.last;
+    });
+    for (var i = 0; i < 3; i++) {
+      sync([session(alice)]);
+      await pumpEventQueue();
+    }
+    expect(component.sessionOf(alice), isNotNull);
+    expect(transports.where((t) => !t.disposed), hasLength(1));
+
+    component.close();
+    await pumpEventQueue();
+    expect(transports.where((t) => !t.disposed), isEmpty);
+  });
+
+  test('back in the call before the goodbye is done, the activity is followed',
+      () async {
+    final slow = _CountedTransport()..sending = Completer<void>();
+    var transport = slow;
+    component = MatrixCallActivityComponent(_Client(), room,
+        clock: HomeserverClock(localNow: () => now),
+        ownCallTransport: () => inCall ? transport : null);
+    sync([session(alice)]);
+    await component.sessionOf(alice)!.join();
+    final old = component.sessionOf(alice);
+
+    inCall = false;
+    sync([session(alice)]);
+    await pumpEventQueue();
+    inCall = true;
+    transport = _CountedTransport();
+    sync([session(alice)]);
+    await pumpEventQueue();
+    slow.sending!.complete();
+    await pumpEventQueue();
+
+    expect(old!.isDisposed, isTrue);
+    expect(component.sessionOf(alice), isNotNull);
+    expect(component.sessionOf(alice), isNot(same(old)));
   });
 
   test('closing the room drops the activity with it', () async {

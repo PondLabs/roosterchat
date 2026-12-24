@@ -1,4 +1,4 @@
-//! Review: what the player makes of a download cut short (yt-dlp runs with
+//! What the player makes of a download cut short (yt-dlp runs with
 //! `--no-part`, so a killed or failed download leaves a truncated file under
 //! the final name, which a later yt-dlp run reports as "already downloaded").
 
@@ -48,22 +48,23 @@ fn play_out(path: &Path) -> (i32, u64, usize, State, i32) {
 }
 
 #[test]
-fn review_truncated_downloads() {
-    for (name, keep) in [
-        ("tone_gap_frag.m4a", 0.5),
-        ("tone_gap_frag_elst.m4a", 0.5),
-        ("tone_gap.m4a", 0.5),
-        ("tone_gap.mp3", 0.5),
+fn a_download_cut_in_half_plays_what_is_there_and_ends() {
+    // How much of the four seconds is left to play. The plain m4a keeps its
+    // samples in one table, and the half that is left decodes to nothing.
+    for (name, left_ms) in [
+        ("tone_gap_frag.m4a", 900..1100),
+        ("tone_gap_frag_elst.m4a", 900..1100),
+        ("tone_gap.m4a", 0..1),
+        ("tone_gap.mp3", 1800..2100),
     ] {
         let full = play_out(&fixture(name));
-        let path = truncated(name, keep);
+        let path = truncated(name, 0.5);
         let cut = play_out(&path);
-        println!(
-            "REVIEW {name:<24} full: rc {} dur {} ms played {} ms {:?} err {} | {:.0}% of file: rc {} dur {} ms played {} ms {:?} err {}",
-            full.0, full.1, full.2, full.3, full.4,
-            keep * 100.0,
-            cut.0, cut.1, cut.2, cut.3, cut.4
-        );
         std::fs::remove_file(path).ok();
+
+        assert_eq!((full.0, full.3, full.4), (0, State::Ended, 0), "{name}");
+        assert!((4000..4100).contains(&full.2), "{name}: {} ms", full.2);
+        assert_eq!((cut.0, cut.3, cut.4), (0, State::Ended, 0), "{name} cut");
+        assert!(left_ms.contains(&cut.2), "{name} cut: {} ms", cut.2);
     }
 }

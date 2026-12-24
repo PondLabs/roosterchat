@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rooster/main.dart';
 import 'package:rooster/utils/window_management.dart';
-import 'package:matrix/matrix.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'wait_for.dart';
@@ -141,33 +140,6 @@ extension CommonFlows on WidgetTester {
     await waitFor(() => app.clientManager.isLoggedIn(),
         timeout: const Duration(seconds: 5), skipPumpAndSettle: true);
     expect(app.clientManager.isLoggedIn(), equals(true));
-  }
-
-  Future<Client> createTestClient() async {
-    throw UnimplementedError();
-    // var otherClient = Client(
-    //   "Rooster Integration Tester",
-    //   verificationMethods: {
-    //     KeyVerificationMethod.emoji,
-    //     KeyVerificationMethod.numbers
-    //   },
-    //   nativeImplementations: MatrixClient.nativeImplementations,
-    //   logLevel: Level.verbose,
-    //   databaseBuilder: (client) async {
-    //     final db = HiveCollectionsDatabase(
-    //         client.clientName, await AppConfig.getDatabasePath());
-    //     await db.open();
-    //     return db;
-    //   },
-    // );
-
-    // await otherClient.checkHomeserver(Uri.http(homeserver));
-
-    // await otherClient.login(LoginType.mLoginPassword,
-    //     identifier: AuthenticationUserIdentifier(user: username),
-    //     password: password);
-
-    // return otherClient;
   }
 
   Future<void> openSettings(App app) async {

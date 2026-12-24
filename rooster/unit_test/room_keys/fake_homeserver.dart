@@ -104,7 +104,7 @@ class FakeHomeserver {
     (requests[device?.userId ?? ''] ??= [])
         .add('$method /${_template(route).join('/')}');
 
-    if (route.isNotEmpty && route.first == 'versions') {
+    if (segments.last == 'versions') {
       return _json({
         'versions': ['v1.1', 'v1.2', 'v1.3', 'v1.4', 'v1.5', 'v1.6'],
       });

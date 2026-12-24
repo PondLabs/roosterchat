@@ -56,6 +56,7 @@ void main() {
         enableE2EE: true,
       )) as MatrixRoom;
       await until(() => aliceRoom.matrixRoom.encrypted, what: 'encryption');
+      await aliceRoom.matrixRoom.postLoad(); // as opening the room does
       await aliceRoom.matrixRoom.invite(_bob);
       await bob.joinRoom(aliceRoom.identifier);
       await until(() => hasMember(aliceRoom, _bob), what: 'account 2 in');

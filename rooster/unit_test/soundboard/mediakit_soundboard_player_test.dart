@@ -89,6 +89,21 @@ void main() {
     expect(player.isPlaying('e2'), isTrue);
   });
 
+  // Two people press at once, one of them muted for us: the volume was one for
+  // all, so the last one set decided how loud both started.
+  test('each instance starts at its own volume', () async {
+    await player.setVolumeFor('loud', 1.0);
+    await player.setVolumeFor('muted', 0.0);
+    await player.start('loud', 'horse');
+    await player.start('muted', 'horse');
+    expect(mpvAmplitude(instances[0].volume!), closeTo(0.5, 1e-9));
+    expect(instances[1].volume, 0);
+
+    await player.setVolumeFor('muted', 0.5);
+    expect(mpvAmplitude(instances[0].volume!), closeTo(0.5, 1e-9));
+    expect(mpvAmplitude(instances[1].volume!), closeTo(0.25, 1e-9));
+  });
+
   test('stopAll disposes every instance', () async {
     await player.start('e1', 'horse');
     await player.start('e2', 'horse');

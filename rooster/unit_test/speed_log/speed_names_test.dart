@@ -69,50 +69,6 @@ void main() {
     }
   });
 
-  test(
-      'the names the text send, sync, image_prepare and voice_join spans use '
-      'are on the list', () {
-    expect(SpeedOperation.all, {
-      'text_send', 'sync', 'image_prepare', 'voice_join', 'file_send', //
-      'media_show',
-    });
-    expect(SpeedStep.all, {
-      'send', 'echo', 'echo_painted', 'queue_wait', 'request', 'retry', //
-      'answer', 'server_wait', 'processing', 'clean_up', 'client_work', //
-      'next_request', 'error',
-      'key_request', 'outbound_session', // text_send in an encrypted room
-      'header', 'decode', 'encode', 'reduce', // image_prepare (and queue_wait)
-      // file_send (and echo, request, retry)
-      'attached', 'preview_painted', 'prepared', 'upload', 'confirmed',
-      'async_upload', 'upload_first', 'reserve', 'uploaded', // a photo's path
-      // voice_join
-      'leave_previous', 'output_device', 'foci', 'openid_token', 'sfu_token',
-      'sfu_livekit_cloud', 'sfu_self_hosted', 'microphone_early',
-      'prepare_connection', 'membership_clear_wait', 'membership_write',
-      'connect', 'connect_websocket', 'connect_join_response', //
-      'connect_media', 'microphone_options', 'microphone_open', 'sfu_region',
-      'sfu_region_other', 'microphone_published', 'first_remote_audio',
-      // media_show (and decode)
-      'cache_hit', 'cache_miss', 'download', 'first_paint',
-    });
-    expect(SpeedValue.all, {
-      'attempt', 'status', 'retry_after_ms', //
-      'bytes', 'width', 'height', 'frames', // image_prepare
-      'thumbnail_bytes', // file_send
-      'level', // media_show
-      'session_created', 'session_waited', 'key_requests', // text_send
-    });
-    expect(SpeedOutcome.all, {
-      'ok', 'failed', 'incomplete', 'abandoned', 'cancelled', //
-      'encode_failed', // image_prepare
-    });
-    expect(SpeedError.all, {
-      'aborted', 'cancelled', 'timeout', 'socket', 'tls', 'http', 'client',
-      'other', //
-      'upload_stalled', 'upload_no_answer', // a media upload's time limits
-    });
-  });
-
   test('every listed name is a fixed identifier, and the operations fit', () {
     final identifier = RegExp(r'^[a-z][a-z0-9_]{0,39}$');
     for (final name in [

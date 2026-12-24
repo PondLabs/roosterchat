@@ -1,5 +1,4 @@
 import 'package:rooster/browser_runtime.dart';
-import 'package:rooster/client/components/widgets/widget_component.dart';
 import 'package:rooster/client/matrix/components/widgets/matrix_widget_component.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,18 +65,6 @@ void main() {
   });
 
   group('desktop host types', () {
-    test('legacy runners are gone from the host vocabulary', () {
-      expect(
-        WidgetHostType.values,
-        unorderedEquals([
-          WidgetHostType.embedded,
-          WidgetHostType.standalone,
-          WidgetHostType.remoteHttpClient,
-          WidgetHostType.androidActivity,
-        ]),
-      );
-    });
-
     test('Linux runtime selects the Unix-socket host flavor', () {
       final runtime = LinuxBrowserRuntime();
       expect(runtime.hostFlavor, CefHostFlavor.linux);

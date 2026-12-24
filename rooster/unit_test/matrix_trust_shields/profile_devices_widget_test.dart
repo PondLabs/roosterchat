@@ -143,7 +143,10 @@ void main() {
     await openBobsProfile(tester);
     expect(find.text('2 sessions'), findsOneWidget);
     await tester.tap(find.text('2 sessions'));
-    await tester.pumpAndSettle();
+    // Not pumpAndSettle: what the card still loads takes real time.
+    await waitFor(
+        tester, find.byKey(const ValueKey('user-profile-session-BOBPHONE')));
+    await tester.pump(const Duration(seconds: 1));
 
     expect(inSession('BOBPC', find.text('BOBPC')), findsOneWidget);
     expect(inSession('BOBPHONE', find.text('BOBPHONE')), findsOneWidget);
@@ -244,6 +247,7 @@ void main() {
         enableE2EE: true,
       )) as MatrixRoom;
       await until(() => room.matrixRoom.encrypted, what: 'encryption on');
+      await room.matrixRoom.postLoad(); // as opening the room does
       await room.matrixRoom.invite(_bob);
       await signedIn.first.joinRoom(room.identifier);
       await until(() => hasMember(room, _bob), what: 'account 2 joined');
