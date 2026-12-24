@@ -2598,6 +2598,7 @@ class Client extends MatrixApi {
     String? olmAccount;
     String? accessToken;
     String? userID;
+    var restoring = false; // ROOSTER
     try {
       onInitStateChanged?.call(InitState.initializing);
       Logs().i('Initialize client $clientName');
@@ -2632,6 +2633,7 @@ class Client extends MatrixApi {
         _syncFilterId = account['sync_filter_id'];
         _prevBatch = account['prev_batch'];
         olmAccount = account['olm_account'];
+        restoring = newToken == null; // ROOSTER
       }
       if (newToken != null) {
         accessToken = this.accessToken = newToken;
@@ -2796,7 +2798,17 @@ class Client extends MatrixApi {
         deviceName: deviceName,
         olmAccount: olmAccount,
       );
-      await clear();
+      // ROOSTER: an account already signed in on this device is left as it
+      // is on disk. A database locked for a moment, a full disk or one stored
+      // row that would not parse used to sign the person out here and delete
+      // everything, message keys included; the next start can still open it.
+      if (restoring) {
+        await abortSync();
+        _backgroundSync = true;
+        await _forgetSession();
+      } else {
+        await clear();
+      }
       throw clientInitException;
     } finally {
       _initLock = false;
@@ -2830,6 +2842,11 @@ class Client extends MatrixApi {
       await dispose();
     }
 
+    await _forgetSession(); // ROOSTER
+  }
+
+  /// ROOSTER: Signed out as far as this run goes; nothing stored is touched.
+  Future<void> _forgetSession() async {
     _id = accessToken = _syncFilterId = homeserver =
         _userID = _deviceID = _deviceName = _prevBatch = _trackedUserIds = null;
     _rooms = [];
@@ -4100,7 +4117,7 @@ class Client extends MatrixApi {
             onTimelineEvent.add(timelineEvent);
             if (_announcesNewEvents(room) && // ROOSTER
                 timelineEvent.senderId != userID &&
-                room.notificationCount > 0 &&
+                _hasUnreadToAnnounce(room) && // ROOSTER
                 pushruleEvaluator.match(timelineEvent).notify) {
               onNotification.add(timelineEvent);
             }
@@ -4145,6 +4162,14 @@ class Client extends MatrixApi {
       onCallEvents.add(callEvents);
     }
   }
+
+  /// ROOSTER: The server counts unread messages of threads apart from the
+  /// room's own (we ask it to, `unread_thread_notifications`), so a mention in
+  /// a thread of a room otherwise read never notified.
+  static bool _hasUnreadToAnnounce(Room room) =>
+      room.notificationCount > 0 ||
+      room.unreadThreadNotifications.values
+          .any((counts) => (counts.notificationCount ?? 0) > 0);
 
   /// stores when we last checked for stale calls
   DateTime lastStaleCallRun = DateTime(0);

@@ -55,7 +55,7 @@ class MediaKitSoundboardPlayer implements SoundboardPlayer {
   void Function(String instanceId)? onInstanceFinished;
 
   final Map<String, _LiveInstance> _instances = {};
-  double _userVolume = 0.8;
+  final InstanceVolumes _volumes = InstanceVolumes();
 
   MediaKitSoundboardPlayer({
     required this.resolveSound,
@@ -95,7 +95,7 @@ class MediaKitSoundboardPlayer implements SoundboardPlayer {
     live.lifetime = Timer(maxInstanceLifetime, () => _finish(instanceId, live));
     _instances[instanceId] = live;
     try {
-      await _applyVolume(live);
+      await _applyVolume(instanceId, live);
       final uri = await resolvePlayableUri(sound);
       // Stopped while the file was being resolved.
       if (_instances[instanceId] != live) return;
@@ -115,6 +115,7 @@ class MediaKitSoundboardPlayer implements SoundboardPlayer {
 
   Future<void> _release(String instanceId) async {
     final live = _instances.remove(instanceId);
+    _volumes.forget(instanceId);
     if (live == null) return;
     live.lifetime.cancel();
     try {
@@ -135,20 +136,20 @@ class MediaKitSoundboardPlayer implements SoundboardPlayer {
     }
   }
 
-  /// Sets the user volume (0..1.5, 0 = mute), which also applies to future
-  /// instances, and updates [instanceId] if it is live.
+  /// Sets [instanceId]'s volume (0..1.5, 0 = mute), now if it is live or
+  /// when it starts.
   @override
   Future<void> setVolumeFor(String instanceId, double volume) async {
-    _userVolume = volume.clamp(0.0, 1.5);
+    _volumes.set(instanceId, volume);
     final live = _instances[instanceId];
     if (live == null) return;
     try {
-      await _applyVolume(live);
+      await _applyVolume(instanceId, live);
     } catch (_) {}
   }
 
-  Future<void> _applyVolume(_LiveInstance live) =>
-      live.audio.setVolume(mpvVolume(_userVolume, live.soundGain));
+  Future<void> _applyVolume(String instanceId, _LiveInstance live) =>
+      live.audio.setVolume(mpvVolume(_volumes.of(instanceId), live.soundGain));
 
   @override
   bool isPlaying(String instanceId) => _instances.containsKey(instanceId);

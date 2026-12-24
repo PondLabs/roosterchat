@@ -123,7 +123,7 @@ class _NativeSoundboardBroadcast implements SoundboardBroadcast {
   Future<void> _play(String instanceId, int id, String soundId) async {
     final sound = resolveSound(soundId);
     if (sound == null) return;
-    await (_starting ??= _start());
+    await _started();
     final pcm = await SoundboardClipCodec.decode(
         await resolvePlayableUri(sound),
         startMs: 0,
@@ -154,6 +154,17 @@ class _NativeSoundboardBroadcast implements SoundboardBroadcast {
     final handle = _handle;
     if (id != null && handle != null && !_shutDown) board.stop(handle, id);
   }
+
+  /// Opens the board and its track, once. One that fails (the connection
+  /// dropped just then) is taken down and forgotten, so the next press tries
+  /// again: kept, it left the board silent for others for the rest of the
+  /// call.
+  Future<void> _started() =>
+      _starting ??= _start().catchError((Object e) async {
+        await _tearDown();
+        if (!_shutDown) _starting = null;
+        throw e;
+      });
 
   Future<void> _start() async {
     final participant = room.localParticipant;
@@ -204,6 +215,10 @@ class _NativeSoundboardBroadcast implements SoundboardBroadcast {
     _shutDown = true;
     await _starting?.catchError((_) {});
 
+    await _tearDown();
+  }
+
+  Future<void> _tearDown() async {
     final lkTrack = _lkTrack;
     final participant = room.localParticipant;
     if (lkTrack != null && participant != null) {
@@ -236,7 +251,12 @@ class _NativeSoundboardBroadcast implements SoundboardBroadcast {
     } catch (_) {}
     final handle = _handle;
     _handle = null;
+    _lkTrack = null;
+    _stream = null;
+    _feederTrackId = null;
+    _feederStarted = false;
     // Leaked on purpose when the feeder may still pull from it.
-    if (handle != null && feederStopped) board.free(handle);
+    if (handle != null && handle != nullptr && feederStopped)
+      board.free(handle);
   }
 }

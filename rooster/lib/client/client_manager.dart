@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
 import 'package:rooster/client/alert.dart';
 import 'package:rooster/client/call_manager.dart';
 import 'package:rooster/client/client.dart';
@@ -132,6 +133,8 @@ class ClientManager {
             .listen((space) => _onClientRemovedSpace(client, space)),
         client.connectionStatusChanged.stream
             .listen((event) => _onClientConnectionStatusChanged(client, event)),
+        if (client case final EndableSession session)
+          session.onSessionEnded.listen((_) => _onSessionEnded(client)),
       ];
 
       onClientAdded.add(_clients.length - 1);
@@ -196,9 +199,77 @@ class ClientManager {
     onDirectMessageRoomUpdated.add(room);
   }
 
-  Future<void> logoutClient(Client client) async {
-    int clientIndex = _clientsList.indexOf(client);
+  static String get labelAppAccountSignedOut => Intl.message("Signed out",
+      name: "labelAppAccountSignedOut",
+      desc: "Title of the alert on the Home screen when the server ended an "
+          "account's session on this device");
 
+  static String messageAppAccountSignedOut(String account) => Intl.message(
+      "The server signed $account out of this device. Sign in again to use "
+      "it here.",
+      name: "messageAppAccountSignedOut",
+      args: [account],
+      desc: "Alert on the Home screen when the server ended an account's "
+          "session on this device (signed out from another device, for "
+          "example); account is the account's full id");
+
+  /// The server ended the session: this device was signed out from another
+  /// one, or the account is gone. What the app held of it goes as in a
+  /// logout; it used to stay on screen, every action on it failing.
+  void _onSessionEnded(Client client) {
+    if (!_clientsList.contains(client)) return;
+    final account = client.self?.identifier ?? client.identifier;
+    unawaited(_hangUpCallsOf(client));
+    _forgetRooms(client);
+    _forgetClient(client);
+    alertManager.addAlert(Alert(
+      AlertType.warning,
+      titleGetter: () => labelAppAccountSignedOut,
+      messageGetter: () => messageAppAccountSignedOut(account),
+    ));
+  }
+
+  Future<void> logoutClient(Client client) async {
+    // While we still can: the call goes on otherwise, microphone and all, on
+    // an account that is not here any more.
+    await _hangUpCallsOf(client);
+    _forgetRooms(client);
+    try {
+      await client.logout();
+    } finally {
+      // Offline the server cannot be told, but nothing of the account is left
+      // here either way.
+      _forgetClient(client);
+    }
+  }
+
+  Future<void> _hangUpCallsOf(Client client) async {
+    final calls = callManager.currentSessions
+        .where((session) => session.client == client)
+        .toList();
+    await Future.wait(calls.map((session) async {
+      try {
+        await session.hangUpCall().timeout(const Duration(seconds: 5));
+      } catch (e, s) {
+        Log.onError(e, s, content: "Could not hang up an account's call");
+      }
+    }));
+  }
+
+  void _forgetClient(Client client) {
+    final index = _clientsList.indexOf(client);
+    if (index == -1) return;
+    final info = StalePeerInfo(
+        index: index,
+        displayName: client.self?.displayName ?? client.identifier,
+        identifier: client.self?.identifier ?? client.identifier,
+        avatar: client.self?.avatar);
+    _clients.remove(client.identifier);
+    _clientsList.removeAt(index);
+    onClientRemoved.add(info);
+  }
+
+  void _forgetRooms(Client client) {
     var subs = _clientSubscriptions[client];
     if (subs != null) {
       for (var sub in subs) {
@@ -206,12 +277,6 @@ class ClientManager {
       }
       _clientSubscriptions.remove(client);
     }
-
-    var clientInfo = StalePeerInfo(
-        index: clientIndex,
-        displayName: client.self!.displayName,
-        identifier: client.self!.identifier,
-        avatar: client.self!.avatar);
 
     for (int i = rooms.length - 1; i >= 0; i--) {
       if (rooms[i].client == client) {
@@ -224,11 +289,6 @@ class ClientManager {
         spaces.removeAt(i);
       }
     }
-
-    await client.logout();
-    onClientRemoved.add(clientInfo);
-    _clients.remove(client.identifier);
-    _clientsList.removeAt(clientIndex);
   }
 
   void removeClient(Client client) {

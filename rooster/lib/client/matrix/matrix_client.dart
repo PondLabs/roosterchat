@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
 import 'package:rooster/client/alert.dart';
 import 'package:rooster/client/auth.dart';
@@ -60,7 +62,7 @@ import 'matrix_room.dart';
 import 'matrix_space.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
-class MatrixClient extends Client {
+class MatrixClient extends Client implements EndableSession {
   late matrix.Client _matrixClient;
   late final List<Component<MatrixClient>> componentsInternal;
 
@@ -161,6 +163,8 @@ class MatrixClient extends Client {
     _ownMediaListeners.add(_matrixClient.onLoginStateChanged.stream
         .where((state) => state == matrix.LoginState.loggedOut)
         .listen((_) => _clearOwnMedia()));
+    _ownMediaListeners
+        .add(_matrixClient.onLoginStateChanged.stream.listen(_onLoginState));
     _syncSpeedTrace = SyncSpeedTrace(_matrixClient.onSyncStatus.stream);
     tokenRefresher.state.addListener(_onTokenRefreshState);
 
@@ -304,6 +308,13 @@ class MatrixClient extends Client {
           "insecure (HTTP) one, or names an HTTP server, and the app "
           "refused to connect");
 
+  static Alert _accountLoadFailedAlert(String clientName) => Alert(
+        AlertType.warning,
+        messageGetter: () => messageAppAccountLoadFailed(
+            clientName.substring(0, math.min(8, clientName.length))),
+        titleGetter: () => labelAppAccountLoadFailed,
+      );
+
   static Future<void> loadFromDB(
     ClientManager manager, {
     bool isBackgroundService = false,
@@ -319,9 +330,19 @@ class MatrixClient extends Client {
 
       if (clients != null) {
         // Every account's database at once, not one after the other.
-        final created = await Future.wait(clients.map(MatrixClient.create));
+        final created = await Future.wait(clients.map((name) async {
+          try {
+            return await MatrixClient.create(name);
+          } catch (error, trace) {
+            // The others still open; this one is tried again next time.
+            Log.onError(error, trace,
+                content: "Could not open the database of $name");
+            manager.alertManager.addAlert(_accountLoadFailedAlert(name));
+            return null;
+          }
+        }));
         await system;
-        for (var client in created) {
+        for (var client in created.nonNulls) {
           final clientName = client.identifier;
           manager.addClient(client);
           futures.add(
@@ -341,14 +362,8 @@ class MatrixClient extends Client {
                   );
 
                   client.self = ErrorProfile();
-                  manager.alertManager.addAlert(
-                    Alert(
-                      AlertType.warning,
-                      messageGetter: () => messageAppAccountLoadFailed(
-                          clientName.substring(0, 8)),
-                      titleGetter: () => labelAppAccountLoadFailed,
-                    ),
-                  );
+                  manager.alertManager
+                      .addAlert(_accountLoadFailedAlert(clientName));
                 }
               },
             ),
@@ -582,6 +597,24 @@ class MatrixClient extends Client {
     return _matrixClient;
   }
 
+  final StreamController<void> _onSessionEnded = StreamController.broadcast();
+
+  @override
+  Stream<void> get onSessionEnded => _onSessionEnded.stream;
+
+  bool _wasLoggedIn = false;
+
+  void _onLoginState(matrix.LoginState state) {
+    if (state == matrix.LoginState.loggedIn) _wasLoggedIn = true;
+    // An account that never got to sign in here has no session to end.
+    if (state != matrix.LoginState.loggedOut || !_wasLoggedIn) return;
+    _wasLoggedIn = false;
+    // The SDK has erased it already: nothing to open at the next start.
+    preferences.removeRegisteredMatrixClient(_matrixClient.clientName);
+    _clearReauthenticationAlert();
+    _onSessionEnded.add(null);
+  }
+
   @override
   Future<void> logout() async {
     preferences.removeRegisteredMatrixClient(_matrixClient.clientName);
@@ -694,7 +727,21 @@ class MatrixClient extends Client {
           element.isSpace && element.membership == matrix.Membership.join,
     );
 
-    bool didChange = false;
+    // One we left on another device, or were removed from.
+    final joinedIds = {for (final space in allSpaces) space.id};
+    final dropped =
+        spaces.where((e) => !joinedIds.contains(e.identifier)).toList();
+    for (final space in dropped) {
+      _spacesById.remove(space.identifier);
+      space.close().catchError((Object e, StackTrace s) {
+        Log.onError(e, s, content: "Could not close a space sync dropped");
+      });
+    }
+    if (dropped.isNotEmpty) {
+      _spaces.removeWhere((e) => !joinedIds.contains(e.identifier));
+    }
+
+    bool didChange = dropped.isNotEmpty;
     for (var space in allSpaces) {
       if (hasSpace(space.id)) continue;
       _addSpace(MatrixSpace(this, space, _matrixClient));

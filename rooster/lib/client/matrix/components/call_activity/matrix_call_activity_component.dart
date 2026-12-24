@@ -244,7 +244,13 @@ class MatrixCallActivityComponent
       selfUserId: client.self?.identifier ?? '',
       transport: transport,
     );
-    await session.launch();
+    try {
+      await session.launch();
+    } catch (_) {
+      session.dispose();
+      await transport.dispose();
+      rethrow;
+    }
     final sessionId = session.snapshot.sessionId;
     _track(session, transport);
     try {
@@ -292,6 +298,7 @@ class MatrixCallActivityComponent
       return;
     }
     final visible = visibleSessions();
+    var followed = false;
     for (final entry in visible) {
       if (_sessionById.containsKey(entry.sessionId)) continue;
       final activity = CallActivityRegistry.byId(entry.activityId);
@@ -308,7 +315,11 @@ class MatrixCallActivityComponent
       );
       _seededAt[session] = _clock.now();
       _track(session, transport);
+      followed = true;
     }
+    // Nothing new to follow, which is every sync but a few: the transport
+    // listens to the call's room, and one was left behind on it each time.
+    if (!followed) unawaited(transport.dispose());
     final liveIds = {for (final s in visible) s.sessionId};
     for (final entry in _sessionById.entries.toList()) {
       if (liveIds.contains(entry.key) || entry.value.isHost) continue;
@@ -328,10 +339,21 @@ class MatrixCallActivityComponent
   /// played for a player who was not there). A host leaving last ends the
   /// session, and its room state goes with it.
   void _dropAllSessions() {
-    for (final session in _sessionById.values.toList()) {
-      unawaited(_dropSession(session));
-    }
+    final drops = [
+      for (final session in _sessionById.values.toList())
+        if (_dropping.add(session)) _dropSession(session),
+    ];
+    if (drops.isEmpty) return;
+    // Back in the call before the goodbyes were done (they can take
+    // [leaveTimeout]): the sessions on their way out still held their ids, so
+    // the ones the room state names were not followed again.
+    unawaited(Future.wait(drops).then((_) {
+      if (!_closed) _followState();
+    }));
   }
+
+  /// Being dropped already: a sync meanwhile does not say goodbye twice.
+  final Set<CallActivitySession> _dropping = {};
 
   /// One session of a call that is over: told we are out, then gone.
   Future<void> _dropSession(CallActivitySession session) async {
@@ -340,8 +362,12 @@ class MatrixCallActivityComponent
     } catch (e, s) {
       Log.onError(e, s, content: 'call activity: could not leave the call');
     }
-    await _untrack(session);
-    session.dispose();
+    try {
+      await _untrack(session);
+    } finally {
+      _dropping.remove(session);
+      session.dispose();
+    }
   }
 
   void _track(CallActivitySession session, CallActivityTransport transport) {

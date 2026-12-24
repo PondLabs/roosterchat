@@ -967,8 +967,10 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     }
 
     if (id != null) {
+      // Null when the server does not hand it back: the reaction is sent
+      // all the same.
       var event = await _matrixRoom.getEventById(id);
-      return convertEvent(event!);
+      return event == null ? null : convertEvent(event);
     }
 
     return null;
@@ -1026,6 +1028,22 @@ class MatrixRoom extends Room implements RoomSendPreparation {
   Future<Timeline> getTimeline({String? contextEventId}) async {
     final existing = _timeline;
     if (existing != null && contextEventId == null) return existing;
+    // The chat and a thread of it opened together both ask: one load between
+    // them, or the second to finish closed the first one's under its chat.
+    final loading = _loadingTimeline;
+    if (loading != null && loading.$1 == contextEventId) return loading.$2;
+    final load = _replaceTimeline(contextEventId);
+    _loadingTimeline = (contextEventId, load);
+    try {
+      return await load;
+    } finally {
+      if (identical(_loadingTimeline?.$2, load)) _loadingTimeline = null;
+    }
+  }
+
+  (String?, Future<Timeline>)? _loadingTimeline;
+
+  Future<Timeline> _replaceTimeline(String? contextEventId) async {
     final timeline = await _loadTimeline(contextEventId: contextEventId);
     final previous = _timeline;
     _timeline = timeline;
@@ -1119,13 +1137,24 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     }
   }
 
+  static int? _powerLevel(Object? value) => switch (value) {
+        final num level => level.toInt(),
+        final String level => int.tryParse(level.trim()),
+        _ => null,
+      };
+
   @override
   List<(Member, Role)> importantMembers() {
     var state = _matrixRoom.states["m.room.power_levels"]?[""];
     if (state == null) return [];
 
-    var roles = (state.content["users"] as Map<String, dynamic>?);
-    if (roles == null) return [];
+    // Room versions before 10 took a level as text too ("50").
+    final roles = {
+      for (final MapEntry(:key, :value)
+          in (state.content.tryGetMap<String, Object?>("users") ?? const {})
+              .entries)
+        if (_powerLevel(value) case final int level) key: level
+    };
 
     var ids = roles.keys;
 
@@ -1150,10 +1179,8 @@ class MatrixRoom extends Room implements RoomSendPreparation {
     }
 
     result.addAll(ids
-        .map((e) => (getMemberOrFallback(e), MatrixRole(roles[e])))
+        .map((e) => (getMemberOrFallback(e), MatrixRole(roles[e]!)))
         .where((element) => element.$2.rank != 0));
-
-    result;
 
     result.sort((a, b) => b.$2.rank.compareTo(a.$2.rank));
 

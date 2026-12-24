@@ -103,12 +103,16 @@ class Timeline {
     }
 
     isRequestingHistory = true;
-    await _requestEvents(
-      direction: Direction.b,
-      historyCount: historyCount,
-      filter: filter,
-    );
-    isRequestingHistory = false;
+    // ROOSTER: a request that failed must not count as one still running.
+    try {
+      await _requestEvents(
+        direction: Direction.b,
+        historyCount: historyCount,
+        filter: filter,
+      );
+    } finally {
+      isRequestingHistory = false;
+    }
   }
 
   bool get canRequestFuture => !allowNewEvent;
@@ -129,12 +133,16 @@ class Timeline {
 
     if (isRequestingFuture) return;
     isRequestingFuture = true;
-    await _requestEvents(
-      direction: Direction.f,
-      historyCount: historyCount,
-      filter: filter,
-    );
-    isRequestingFuture = false;
+    // ROOSTER: nothing newer ever loaded again after one failure.
+    try {
+      await _requestEvents(
+        direction: Direction.f,
+        historyCount: historyCount,
+        filter: filter,
+      );
+    } finally {
+      isRequestingFuture = false;
+    }
   }
 
   Future<void> _requestEvents({
@@ -383,8 +391,23 @@ class Timeline {
   /// Removes all entries from [events] which are not in this SyncUpdate.
   void _removeEventsNotInThisSync(SyncUpdate sync) {
     final newSyncEvents = sync.rooms?.join?[room.id]?.timeline?.events ?? [];
-    final keepEventIds = newSyncEvents.map((e) => e.eventId);
-    events.removeWhere((e) => !keepEventIds.contains(e.eventId));
+    // ROOSTER: a timeline opened at an old message shows a stretch of the past
+    // the gap does not touch.
+    if (!allowNewEvent) return;
+    final keepEventIds = newSyncEvents.map((e) => e.eventId).toSet();
+    // ROOSTER: the listener hears of each one, last first so every index still
+    // holds. Removed silently, its own copy kept them and every index after
+    // named another message. What we have not managed to send stays.
+    for (var i = events.length - 1; i >= 0; i--) {
+      final event = events[i];
+      if (keepEventIds.contains(event.eventId) || !event.status.isSynced) {
+        continue;
+      }
+      removeAggregatedEvent(event);
+      events.removeAt(i);
+      onRemove?.call(i);
+    }
+    onUpdate?.call();
   }
 
   /// Don't forget to call this before you dismiss this object!

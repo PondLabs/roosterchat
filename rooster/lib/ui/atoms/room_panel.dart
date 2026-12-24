@@ -65,11 +65,12 @@ class _RoomPanelState extends State<RoomPanel> {
         return;
       }
 
-      presenceComponent
-          .getUserPresence(directMessagePartner!)
-          .then((s) => setState(() {
-                presence = s;
-              }));
+      presenceComponent.getUserPresence(directMessagePartner!).then((s) {
+        if (!mounted) return;
+        setState(() {
+          presence = s;
+        });
+      });
 
       subs.add(presenceComponent.onPresenceChanged
           .where((tuple) => tuple.$1 == directMessagePartner)

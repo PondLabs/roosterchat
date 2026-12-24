@@ -84,6 +84,7 @@ class _RoomPinnedMessagesWidgetState extends State<RoomPinnedMessagesWidget> {
 
     var allEvents = await Future.wait<TimelineEvent?>(
         eventIds.map((id) => widget.room.getEvent(id)));
+    if (!mounted) return;
 
     setState(() {
       events = List<TimelineEvent>.from(allEvents.where((e) => e != null));

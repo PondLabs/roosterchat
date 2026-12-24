@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/client/client.dart';
 import 'package:rooster/client/matrix/matrix_client.dart';
 import 'package:rooster/client/matrix/matrix_mxc_image_provider.dart';
@@ -151,7 +152,9 @@ class SpaceSummaryViewState extends State<SpaceSummaryView> {
     }
 
     if (widget.space.fullyLoaded == false) {
-      widget.space.loadExtra();
+      widget.space.loadExtra().catchError((Object e, StackTrace s) {
+        Log.onError(e, s, content: "Could not list a space's rooms");
+      });
     }
 
     subs = [

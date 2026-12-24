@@ -20,6 +20,19 @@ abstract interface class PreloadingSoundboardPlayer
   Future<void> preload(String soundId);
 }
 
+/// The volume of each sound playing (0..1.5, 0 = mute). Each has its own: two
+/// people's sounds overlap, and one kept for all made whoever pressed last,
+/// muted or turned down, change how the other's sound started.
+class InstanceVolumes {
+  static const initial = 0.8;
+  final Map<String, double> _volumes = {};
+
+  double of(String instanceId) => _volumes[instanceId] ?? initial;
+  void set(String instanceId, double volume) =>
+      _volumes[instanceId] = volume.clamp(0.0, 1.5);
+  void forget(String instanceId) => _volumes.remove(instanceId);
+}
+
 /// [resolvePlayableUri] feeds the native player (a cached file path);
 /// [loadBytes] feeds the web one. [onInstanceFinished] is called when an
 /// instance ends on its own (completion, error, unknown sound), not for

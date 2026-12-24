@@ -53,6 +53,7 @@ mixin MatrixTimelineEventReactions on MatrixTimelineEvent
 
     for (var event in events) {
       var emoji = getEmoticonFromReactionEvent(event, mxTimeline);
+      if (emoji == null) continue;
       if (!reactions.containsKey(emoji)) reactions[emoji] = {};
 
       if (reactions.containsKey(emoji)) {
@@ -63,18 +64,23 @@ mixin MatrixTimelineEventReactions on MatrixTimelineEvent
     return reactions;
   }
 
-  Emoticon getEmoticonFromReactionEvent(
+  /// Null for a reaction that says nothing we can draw: anyone in the room
+  /// can send one, and it must not break the message it is on.
+  Emoticon? getEmoticonFromReactionEvent(
       matrix.Event event, matrix.Timeline timeline) {
-    var content = event.content["m.relates_to"] as Map<String, Object?>;
-    var key = content['key'] as String;
+    final content = event.content.tryGetMap<String, Object?>("m.relates_to");
+    final key = content?.tryGet<String>('key');
+    if (content == null || key == null || key.isEmpty) return null;
 
     if (key.startsWith("mxc://")) {
-      return MatrixEmoticon(Uri.parse(key), timeline.room.client,
+      final uri = Uri.tryParse(key);
+      if (uri == null) return null;
+      return MatrixEmoticon(uri, timeline.room.client,
           shortcode: event.content.tryGet("shortcode") ?? "",
           packUsage: EmoticonUsage.all,
           usage: EmoticonUsage.all);
     }
 
-    return UnicodeEmoticon(key, shortcode: content['shortcode'] as String?);
+    return UnicodeEmoticon(key, shortcode: content.tryGet<String>('shortcode'));
   }
 }

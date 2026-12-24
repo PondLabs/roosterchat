@@ -42,7 +42,7 @@ class WebAudioSoundboardPlayer implements PreloadingSoundboardPlayer {
   /// Instances started but still decoding; a stop in the meantime cancels
   /// them.
   final Set<String> _pending = {};
-  double _userVolume = 0.8;
+  final InstanceVolumes _volumes = InstanceVolumes();
 
   WebAudioSoundboardPlayer({
     required this.resolveSound,
@@ -52,8 +52,9 @@ class WebAudioSoundboardPlayer implements PreloadingSoundboardPlayer {
 
   web.AudioContext get _ctx => _context ??= web.AudioContext();
 
-  double _amplitude(_Voice voice) => (_userVolume * voice.soundGain)
-      .clamp(0.0, 1.5 * SoundboardNormalizer.maxGain);
+  double _amplitude(String instanceId, _Voice voice) =>
+      (_volumes.of(instanceId) * voice.soundGain)
+          .clamp(0.0, 1.5 * SoundboardNormalizer.maxGain);
 
   Future<web.AudioBuffer> _buffer(String soundId) {
     final sound = resolveSound(soundId);
@@ -102,12 +103,13 @@ class WebAudioSoundboardPlayer implements PreloadingSoundboardPlayer {
       source.connect(gain);
       gain.connect(_ctx.destination);
       final voice = _Voice(source, gain, sound.gain);
-      gain.gain.value = _amplitude(voice);
+      gain.gain.value = _amplitude(instanceId, voice);
       source.onended = ((web.Event _) {
         // Also fires after stop(); only a voice still registered ended on
         // its own.
         if (!identical(_voices[instanceId], voice)) return;
         _voices.remove(instanceId);
+        _volumes.forget(instanceId);
         gain.disconnect();
         onInstanceFinished?.call(instanceId);
       }).toJS;
@@ -125,6 +127,7 @@ class WebAudioSoundboardPlayer implements PreloadingSoundboardPlayer {
 
   void _stopVoice(String instanceId) {
     final voice = _voices.remove(instanceId);
+    _volumes.forget(instanceId);
     if (voice == null) return;
     try {
       voice.source.stop();
@@ -146,13 +149,13 @@ class WebAudioSoundboardPlayer implements PreloadingSoundboardPlayer {
     }
   }
 
-  /// Sets the user volume (0..1.5, 0 = mute), which also applies to future
-  /// instances, and updates [instanceId] if it is live.
+  /// Sets [instanceId]'s volume (0..1.5, 0 = mute), now if it is live or
+  /// when it starts.
   @override
   Future<void> setVolumeFor(String instanceId, double volume) async {
-    _userVolume = volume.clamp(0.0, 1.5);
+    _volumes.set(instanceId, volume);
     final voice = _voices[instanceId];
-    if (voice != null) voice.gain.gain.value = _amplitude(voice);
+    if (voice != null) voice.gain.gain.value = _amplitude(instanceId, voice);
   }
 
   @override
