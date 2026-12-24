@@ -493,8 +493,8 @@ fn user_namespace_available() -> bool {
     let mut status = 0;
     let waited = unsafe { libc::waitpid(child, &mut status, 0) };
     waited == child
-        && unsafe { libc::WIFEXITED(status) }
-        && unsafe { libc::WEXITSTATUS(status) == 0 }
+        && libc::WIFEXITED(status)
+        && libc::WEXITSTATUS(status) == 0
 }
 
 /// Writes `contents` to a /proc file with raw system calls only, so it is

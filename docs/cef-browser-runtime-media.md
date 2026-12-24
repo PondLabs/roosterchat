@@ -2,8 +2,7 @@
 
 Camera, microphone, and screen-capture access is deny-by-default and fails
 closed through OS/portal mediation.  The decision table below is implemented
-three times against the same contract: the Dart `media_permission.dart`
-library (fixtures and adapter tests), the Rust `browser_media` module (used
+twice against the same contract: the Rust `browser_media` module (used
 directly by the Linux host), and the Windows host controller next to its CEF
 permission callbacks.
 

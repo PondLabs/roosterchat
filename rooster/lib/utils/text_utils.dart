@@ -44,24 +44,6 @@ class TextUtils {
     return hasEmoji || allowEmpty;
   }
 
-  static String linkifyStringHtml(String text) {
-    final seen = <String>{};
-    final urlsToReplace = <String>[];
-
-    for (final match in _urlRegex.allMatches(text)) {
-      final link = text.substring(match.start, match.end);
-      if (seen.add(link)) {
-        urlsToReplace.add(link);
-      }
-    }
-
-    for (var link in urlsToReplace) {
-      text = text.replaceAll(link, '<a href="$link">$link</a>');
-    }
-
-    return text;
-  }
-
   static bool containsUrl(String text) {
     return _urlRegex.hasMatch(text);
   }
