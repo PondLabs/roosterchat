@@ -61,24 +61,40 @@ class ThemeConfig {
     var destination =
         (path.join(dir.path, path.basenameWithoutExtension(file.path)));
 
-    final archive = ZipDecoder().decodeBuffer(inputStream);
+    try {
+      final archive = ZipDecoder()
+          .decodeStream(inputStream, verify: true, throwOnError: true);
 
-    if (!archive.files.any((file) => file.name == "theme.json")) {
-      await inputStream.close();
-      Log.w("Invalid theme archive: ${file.path}");
-      return;
-    }
-
-    for (var file in archive.files) {
-      if (file.isFile) {
-        final outputStream =
-            OutputFileStream(path.join(destination, file.name));
-
-        file.writeContent(outputStream);
-        outputStream.close();
+      if (!archive.files.any((file) => file.name == "theme.json")) {
+        Log.w("Invalid theme archive: ${file.path}");
+        return;
       }
-    }
 
-    await inputStream.close();
+      // Themes are passed around between people: a file named with ".." or
+      // from the root would be written anywhere on the disk.
+      if (archive.files.any((file) => !_staysInside(file.name))) {
+        Log.w("Theme archive with a file outside its folder: ${file.path}");
+        return;
+      }
+
+      for (var file in archive.files) {
+        if (file.isFile) {
+          final outputStream =
+              OutputFileStream(path.join(destination, file.name));
+
+          file.writeContent(outputStream);
+          await outputStream.close();
+        }
+      }
+    } finally {
+      await inputStream.close();
+    }
+  }
+
+  static bool _staysInside(String name) {
+    final normal = name.replaceAll('\\', '/');
+    return !normal.startsWith('/') &&
+        !normal.split('/').contains('..') &&
+        !RegExp(r'^[A-Za-z]:').hasMatch(normal);
   }
 }

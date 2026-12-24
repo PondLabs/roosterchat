@@ -16,7 +16,7 @@ path = "src/bin/cef_host.rs"
 audio_dsp = { path = "../audio_dsp" }
 dj_audio = { path = "../dj_audio" }
 base64 = "0.22.1"
-flutter_rust_bridge = "=2.11.1"
+flutter_rust_bridge = "=2.13.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 uuid = { version = "1.23.0", features = ["v4"] }

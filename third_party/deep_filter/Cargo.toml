@@ -33,11 +33,12 @@ rust-ini = "^0.21"
 anyhow = "1.0"
 flate2 = "1.0.24"
 tar = "0.4.38"
-# ROOSTER: 0.21.13 rather than libDF's 0.21.4, for its wasm SIMD kernels.
-tract-core = "=0.21.13"
-tract-onnx = "=0.21.13"
-tract-pulse = "=0.21.13"
-tract-hir = "=0.21.13"
+# ROOSTER: 0.22.7 rather than libDF's 0.21.4: 0.21 has a hole in its model
+# reader and pins a `time` with another.
+tract-core = "=0.22.7"
+tract-onnx = "=0.22.7"
+tract-pulse = "=0.22.7"
+tract-hir = "=0.22.7"
 
 # ROOSTER: tract-onnx's random operators pull getrandom 0.2, which does not
 # build for wasm32-unknown-unknown without a backend. "custom" builds it with
