@@ -35,7 +35,7 @@ fn lost_db(params: Params, capture: &[f32]) -> f32 {
     rms_dbfs(&capture[RATE..r.out.len() - lag]) - rms_dbfs(&r.out[RATE + lag..])
 }
 
-/// Measured: nothing lost of the giggle and 2.5 dB of the scream (its hoarse
+/// Measured: 0.3 dB lost of the giggle and 3.2 dB of the scream (its hoarse
 /// end); without `vocal` both are gone, 95 dB down and more.
 #[test]
 fn laughing_and_screaming_get_through() {
@@ -52,7 +52,7 @@ fn laughing_and_screaming_get_through() {
 }
 
 /// The model takes a voice this quiet for noise and removes all of it.
-/// Measured: at most 0.3 dB lost, 69 to 91 dB without `vocal`.
+/// Measured: at most 1.2 dB lost, 69 to 91 dB without `vocal`.
 #[test]
 fn a_very_quiet_voice_gets_through() {
     for (name, voice) in [("bdl", local_speech()), ("slt", media_dialogue()), ("clb", far_end_voice())] {
@@ -76,4 +76,17 @@ fn a_machine_that_starts_humming_is_removed_after_a_moment() {
     let down = rms_dbfs(&capture[later.clone()]) - rms_dbfs(&r.out[later]);
     println!("three seconds in: {down:.1} dB down");
     assert!(down > 40.0, "{down:.1} dB down");
+}
+
+/// Other people and their music are full of short pitched moments. Kept from
+/// the first 30 ms of one, they came back nearly whole: 8 dB down, against 76
+/// to 78 with `vocal` off. Measured with it on now: 85 dB and more.
+#[test]
+fn a_busy_room_and_a_song_stay_removed() {
+    for name in ["restaurant", "pop_song"] {
+        let capture = in_a_room(&fit(&background(name), RATE * 4), -38.0);
+        let removed = lost_db(Params::default(), &capture);
+        println!("{name} at -38 dBFS: {removed:.1} dB down");
+        assert!(removed > 60.0, "{name}: only {removed:.1} dB down");
+    }
 }

@@ -16,6 +16,11 @@ use crate::{FRAME_SIZE, NATIVE_RATE};
 
 const I16_SCALE: f32 = 32768.0;
 
+/// DeepFilterNet's own post-filter: takes the frequencies it already holds
+/// back further down. 0.02 is its authors' value. It is 5 to 13 dB more off
+/// a crowd, applause, a keyboard or a piano, and costs speech in noise 0.1 dB
+/// (SI-SDR), clean speech nothing.
+const POST_FILTER_BETA: f32 = 0.02;
 /// libDF skips its decoders on frames whose estimated SNR is above these
 /// (35 dB by default): "clean speech, leave it". A knock in a quiet room is
 /// exactly such a frame, so they always run.
@@ -194,7 +199,8 @@ impl DeepFilter {
             NOISE_ONLY_DB,
             ALWAYS_PROCESS_DB,
             ALWAYS_PROCESS_DB,
-        );
+        )
+        .with_post_filter(POST_FILTER_BETA);
         let model = DfTract::new(params, &runtime).map_err(|e| format!("{e:#}"))?;
         if model.hop_size != FRAME_SIZE || model.sr != NATIVE_RATE {
             return Err(format!(
