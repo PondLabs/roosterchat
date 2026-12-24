@@ -9,10 +9,6 @@ const fixtures = "unit_test/fixtures/image_metadata";
 
 Uint8List fixture(String name) => File("$fixtures/$name").readAsBytesSync();
 
-/// The folder with the 12 MP photo (`photo12mp.jpg`), or null: tests that
-/// need it are skipped without it.
-String? get sampleDir => Platform.environment["SPEED_SAMPLE_DIR"];
-
 /// A noisy [width] x [height] JPEG at [quality], with a solid colour in
 /// each corner (red, green, blue, yellow from the top left, clockwise but
 /// for the last two: bottom left blue, bottom right yellow), so a turn

@@ -54,11 +54,9 @@ symbols are published separately with access control.
 
 - `tools/cef_runtime.py` fetches only the locked HTTPS origin, rejects
   redirects and unsafe extraction, and verifies digests and manifests.
-- `tools/qualify_windows_artifact.py`,
-  `tools/qualify_flatpak_artifact.py`, and the native
-  Dart (`linux_artifact_qualification.dart`) / Rust
-  (`browser_linux_artifacts`) fixtures prove the same-version payload ships
-  in every final package.
+- `tools/qualify_windows_artifact.py` and
+  `tools/qualify_flatpak_artifact.py` prove the same-version payload ships
+  in the final packages.
 - `tools/qualify_release_candidate.py` blocks a candidate whose lock,
   matrix, faults, perf, manual evidence, or forbidden backends fail.
 - `tools/release_record.py` binds the exact lock/hashes, manifests,

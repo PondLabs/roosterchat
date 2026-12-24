@@ -81,6 +81,8 @@ class MatrixTimeline extends Timeline {
 
     // This could maybe make load times realllly slow if we have a ton of stuff in the cache?
     // Might be better to only convert as many as we would need to display immediately and then convert the rest on demand
+    // The history just requested has put its events in already.
+    events.clear();
     convertAllTimelineEvents();
   }
 
@@ -133,7 +135,12 @@ class MatrixTimeline extends Timeline {
       var f = _matrixTimeline!.requestHistory();
       _loadingStatusChangedController.add(null);
 
-      await f;
+      try {
+        await f;
+      } catch (e, s) {
+        // Asked again by the next scroll.
+        Log.onError(e, s, content: "Could not load older messages");
+      }
     }
     _loadingStatusChangedController.add(null);
   }
@@ -160,7 +167,6 @@ class MatrixTimeline extends Timeline {
 
         try {
           await f;
-          _loadingStatusChangedController.add(null);
           break;
         } on matrix.MatrixException catch (e) {
           if (e.error == matrix.MatrixError.M_LIMIT_EXCEEDED) {
@@ -177,6 +183,7 @@ class MatrixTimeline extends Timeline {
           break;
         }
       }
+      _loadingStatusChangedController.add(null);
     }
   }
 

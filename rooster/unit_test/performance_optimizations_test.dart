@@ -35,20 +35,6 @@ void main() {
       expect(TextUtils.isEmojiOnly(''), isFalse);
     });
 
-    test('linkifyStringHtml preserves order and skips plain text cleanly', () {
-      expect(TextUtils.linkifyStringHtml('plain text only'), 'plain text only');
-      expect(
-        TextUtils.linkifyStringHtml('Visit https://example.com/a now'),
-        'Visit <a href="https://example.com/a">https://example.com/a</a> now',
-      );
-      expect(
-        TextUtils.linkifyStringHtml(
-            'Two links: https://a.example and https://b.example!'),
-        'Two links: <a href="https://a.example">https://a.example</a> and '
-        '<a href="https://b.example">https://b.example</a>!',
-      );
-    });
-
     test('readableFileSize formats sizes without requiring DateFormat init',
         () {
       expect(TextUtils.readableFileSize(512), '512 B');

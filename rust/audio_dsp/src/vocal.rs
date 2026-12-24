@@ -36,9 +36,13 @@ const HISTORY: usize = WINDOW + MAX_LAG;
 /// How alike a sound has to be to itself one period earlier, 0 to 1. At 0.6
 /// knuckles on a table and distant chatter passed for pitched.
 const PITCHED: f32 = 0.7;
-/// Blocks in a row that have to be pitched. The model's output trails the
-/// microphone by as many, so waiting for them cuts nothing off the start.
-const RUN_BLOCKS: u32 = DELAY_BLOCKS as u32;
+/// Blocks in a row that have to be pitched. At 3 (what the model's output
+/// trails the microphone by, so nothing was cut off the start) a restaurant's
+/// chatter and a song next door passed: something in them is always pitched
+/// for 30 ms, and then the hold below kept all of it. At 8 they are removed,
+/// and what the wait costs a laugh, a shout or a quiet voice is under 1 dB
+/// (tests/vocal_sounds.rs).
+const RUN_BLOCKS: u32 = 8;
 /// How far above the room's level a sound has to be.
 const ABOVE_ROOM_DB: f32 = 10.0;
 /// The room's level follows a quieter block at this fraction of the

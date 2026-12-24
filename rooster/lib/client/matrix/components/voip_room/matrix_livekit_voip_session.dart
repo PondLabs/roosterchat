@@ -318,8 +318,9 @@ class MatrixLivekitVoipSession
     if (!_connected()) return;
     final vitals = <RemoteAudioVitals>[];
     final publications = <String, lk.RemoteTrackPublication>{};
-    for (final participant in livekitRoom.remoteParticipants.values) {
-      for (final publication in participant.trackPublications.values) {
+    // Copies: people come and go while the statistics are awaited.
+    for (final participant in livekitRoom.remoteParticipants.values.toList()) {
+      for (final publication in participant.trackPublications.values.toList()) {
         if (publication.kind != lk.TrackType.AUDIO) continue;
         if (_isSoundboard(publication)) continue;
         publications[publication.sid] = publication;
@@ -1822,19 +1823,23 @@ class MatrixLivekitVoipSession
   Future<void> _applyDeafened({required bool micMuted}) async {
     await _joinMicrophone;
     _microphoneWanted = !micMuted;
-    await livekitRoom.localParticipant?.setMicrophoneEnabled(!micMuted,
-        audioCaptureOptions: await _micOptions(enabling: !micMuted));
-    // A noise suppression change made while muted is applied now.
-    if (!micMuted) unawaited(_noiseSuppression.update());
-
+    // What is heard does not wait for the microphone, which can take its time
+    // or fail (unplugged while deafened): undeafening then stayed silent, with
+    // the button already saying otherwise.
     _applyListening();
+    try {
+      await livekitRoom.localParticipant?.setMicrophoneEnabled(!micMuted,
+          audioCaptureOptions: await _micOptions(enabling: !micMuted));
+      // A noise suppression change made while muted is applied now.
+      if (!micMuted) unawaited(_noiseSuppression.update());
+    } finally {
+      _broadcastVoiceState();
+      // LiveKit tells the room right away; the membership is what people
+      // outside the call read, so it has to be rewritten too.
+      _publishMembershipState();
 
-    _broadcastVoiceState();
-    // LiveKit tells the room right away; the membership is what people
-    // outside the call read, so it has to be rewritten too.
-    _publishMembershipState();
-
-    _stateChanged.add(());
+      if (!_stateChanged.isClosed) _stateChanged.add(());
+    }
   }
 
   @override
@@ -1895,17 +1900,51 @@ class MatrixLivekitVoipSession
       e2ee: room.isE2EE,
     );
 
-    for (final track in tracks) {
-      _ownCaptureTrack(track);
-      if (track is lk.LocalVideoTrack) {
-        await livekitRoom.localParticipant
-            ?.publishVideoTrack(track, publishOptions: publishOptions);
-      } else if (track is lk.LocalAudioTrack) {
-        await livekitRoom.localParticipant?.publishAudioTrack(track);
+    // All of them before the first is published: a hang up while one is being
+    // published stops what this session owns.
+    tracks.forEach(_ownCaptureTrack);
+
+    // The call ended while the screen was being picked or opened: the hang up
+    // has stopped its captures already, and would leave this one running.
+    final participant = livekitRoom.localParticipant;
+    if (_leaving || participant == null) {
+      await _stopOwnedCaptureTracks(where: tracks.contains);
+      return;
+    }
+
+    try {
+      for (final track in tracks) {
+        if (track is lk.LocalVideoTrack) {
+          await participant.publishVideoTrack(track,
+              publishOptions: publishOptions);
+        } else if (track is lk.LocalAudioTrack) {
+          await participant.publishAudioTrack(track);
+        }
       }
+    } catch (_) {
+      await _dropCaptures(tracks);
+      rethrow;
     }
 
     _stateChanged.add(());
+  }
+
+  /// A share that could not be published whole: its captures stop, and what
+  /// did get published of it goes, so the screen is not left captured (or
+  /// shown without its sound) after the app reported a failure.
+  Future<void> _dropCaptures(List<lk.LocalTrack> tracks) async {
+    await _stopOwnedCaptureTracks(where: tracks.contains);
+    final participant = livekitRoom.localParticipant;
+    if (participant == null) return;
+    for (final publication in participant.trackPublications.values
+        .where((publication) => tracks.contains(publication.track))
+        .toList()) {
+      try {
+        await participant.removePublishedTrack(publication.sid);
+      } catch (e, s) {
+        Log.onError(e, s, content: "Could not remove a failed screen share");
+      }
+    }
   }
 
   @override
@@ -2028,7 +2067,8 @@ class MatrixLivekitVoipSession
   /// SDK.
   Future<void> _stopOwnedCaptureTracks(
       {bool Function(lk.LocalTrack track)? where}) async {
-    for (final track in _captureTracks) {
+    // A copy: a publication event can hand over or drop a track meanwhile.
+    for (final track in _captureTracks.toList()) {
       if (where != null && !where(track)) continue;
       try {
         await track.stop();

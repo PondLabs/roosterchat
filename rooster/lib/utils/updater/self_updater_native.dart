@@ -86,7 +86,8 @@ Future<void> unpack(File archive, Directory into) async {
   for (final entry in into.listSync()) {
     entry.deleteSync(recursive: true);
   }
-  await extractFileToDisk(archive.path, into.path);
+  // Without verify a damaged archive unpacks as whatever could be read.
+  await extractFileToDisk(archive.path, into.path, verify: true);
 }
 
 Future<int> _runQuietly(String executable, List<String> arguments) async {

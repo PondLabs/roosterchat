@@ -52,9 +52,14 @@ class MatrixInvitationComponent
   void _updateInviteList() async {
     var mx = client.getMatrixClient();
     var ignored = MatrixIgnoredUsers.of(mx);
-    var invitedRooms = mx.rooms.where((element) => element.membership.isInvite);
+    var invitedRooms =
+        mx.rooms.where((element) => element.membership.isInvite).toList();
 
-    invitations.removeWhere((i) => ignored.isIgnored(i.senderId));
+    // Also gone: one taken back, or answered from another device. It stayed
+    // in the list, and declining it there failed.
+    invitations.removeWhere((i) =>
+        ignored.isIgnored(i.senderId) ||
+        !invitedRooms.any((room) => room.id == i.roomId));
 
     for (var room in invitedRooms) {
       if (invitations

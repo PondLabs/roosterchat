@@ -11,7 +11,16 @@
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+// ROOSTER: quitting posts the quit message without destroying the window first
+// (window_manager's destroy()), so OnDestroy has not run when main's stack
+// unwinds. Without it here, the controller went by unique_ptr's destructor,
+// which leaves the pointer set: the engine's child window told this one it was
+// going, MessageHandler passed that on to the half destroyed controller, and
+// the engine read its view through null. Every quit ended in an access
+// violation (flutter_windows.dll, FlutterWindowsView::GetEngine).
+FlutterWindow::~FlutterWindow() {
+  FlutterWindow::OnDestroy();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -79,9 +88,9 @@ void FlutterWindow::OnDestroy() {
   voice_thumb_bar_ = nullptr;
   game_overlay_ = nullptr;
   instance_channel_ = nullptr;
-  if (flutter_controller_) {
-    flutter_controller_ = nullptr;
-  }
+  // Assigning null clears the pointer before it destroys what was there, so
+  // the messages this sends to the window find no controller.
+  flutter_controller_ = nullptr;
 
   Win32Window::OnDestroy();
 }
@@ -112,7 +121,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      // ROOSTER: sent to every window, also before the engine is there and
+      // after it has gone.
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
     // ROOSTER: a speaker or microphone plugged in gets the opt-out too.
     case WM_DEVICECHANGE:

@@ -26,19 +26,39 @@ class AudioVisualizerNative extends AudioVisualizer {
 
   @override
   Future<void> start() async {
-    if (_eventChannel != null) {
+    // ROOSTER: a second start while the first is on its way replaced the native
+    // sink, and a stop in that time did nothing, so the sink stayed for good.
+    if (_eventChannel != null || _starting) {
       return;
     }
+    _starting = true;
+    _stopped = false;
+    final trackId = mediaStreamTrack.id!;
+    try {
+      await _startNative(trackId);
+    } finally {
+      _starting = false;
+    }
+  }
 
+  bool _starting = false;
+  bool _stopped = false;
+
+  Future<void> _startNative(String trackId) async {
     await Native.startVisualizer(
-      mediaStreamTrack.id!,
+      trackId,
       isCentered: visualizerOptions.centeredBands,
       barCount: visualizerOptions.barCount,
       visualizerId: visualizerId,
       smoothTransition: visualizerOptions.smoothTransition,
     );
 
-    _eventChannel = EventChannel('io.livekit.audio.visualizer/eventChannel-${mediaStreamTrack.id}-$visualizerId');
+    if (_stopped) {
+      await Native.stopVisualizer(trackId, visualizerId: visualizerId);
+      return;
+    }
+
+    _eventChannel = EventChannel('io.livekit.audio.visualizer/eventChannel-$trackId-$visualizerId');
     _streamSubscription = _eventChannel?.receiveBroadcastStream().listen((event) {
       events.emit(AudioVisualizerEvent(
         track: _audioTrack!,
@@ -49,6 +69,7 @@ class AudioVisualizerNative extends AudioVisualizer {
 
   @override
   Future<void> stop() async {
+    _stopped = true;
     if (_eventChannel == null) {
       return;
     }

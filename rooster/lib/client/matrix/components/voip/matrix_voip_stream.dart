@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:rooster/client/components/voip/voip_stream.dart';
 import 'package:rooster/client/matrix/components/voip/matrix_voip_session.dart';
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/main.dart';
 import 'package:rooster/utils/list_extension.dart';
 import 'package:flutter/foundation.dart';
@@ -23,10 +24,36 @@ class MatrixVoipStream implements VoipStream {
   MatrixVoipStream(this.stream, this.session) {
     setVolume(preferences.getVoipUserVolume(streamUserId));
     initRenderer();
-    stream.onStreamChanged.stream.listen(_onStreamChanged);
+    _streamSub = stream.onStreamChanged.stream.listen(_onStreamChanged);
+  }
+
+  StreamSubscription? _streamSub;
+  bool _disposed = false;
+  bool _openingRenderer = false;
+
+  /// The stream is gone, or its call is. The renderer holds a native texture
+  /// (an <audio> and a <video> element on the web) until it is disposed.
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    final r = renderer;
+    renderer = null;
+    _streamSub?.cancel();
+    _onChanged.close();
+    if (r != null) await _release(r);
+  }
+
+  static Future<void> _release(RTCVideoRenderer r) async {
+    try {
+      r.srcObject = null;
+      await r.dispose();
+    } catch (e, s) {
+      Log.onError(e, s, content: "Could not dispose of a call's renderer");
+    }
   }
 
   void _onStreamChanged(MediaStream event) {
+    if (_disposed) return;
     if (renderer != null) {
       renderer!.srcObject = event;
     } else {
@@ -37,10 +64,18 @@ class MatrixVoipStream implements VoipStream {
   }
 
   Future<void> initRenderer() async {
+    if (_disposed || _openingRenderer) return;
     if (stream.stream?.getVideoTracks().isNotEmpty == true) {
-      var r = RTCVideoRenderer();
-      await r.initialize();
-      r.srcObject = stream.stream!;
+      _openingRenderer = true;
+      final r = RTCVideoRenderer();
+      try {
+        await r.initialize();
+      } finally {
+        _openingRenderer = false;
+      }
+      // The call ended while it was opening.
+      if (_disposed) return _release(r);
+      r.srcObject = stream.stream;
 
       renderer = r;
       // ROOSTER: views built before the renderer existed (e.g. the voice
@@ -99,7 +134,6 @@ class MatrixVoipStream implements VoipStream {
     });
 
     if (stat == null) return 0;
-    print(stat.values["audioLevel"]);
     return stat.values["audioLevel"] > 0.2 ? 1.0 : 0;
   }
 

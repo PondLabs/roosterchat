@@ -186,6 +186,7 @@ class _MessageAttachmentState extends State<MessageAttachment> {
             videoController: controller,
             key: videoPlayerKey)
         .then((value) {
+      if (!mounted) return;
       setState(() {
         isFullscreen = false;
       });

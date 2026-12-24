@@ -65,6 +65,9 @@ class _Participant implements lk.LocalParticipant {
   /// Captures opened by `setMicrophoneEnabled` (not by the join).
   int capturesOpened = 0;
 
+  /// The microphone cannot be opened: unplugged, or another app holds it.
+  bool failOpening = false;
+
   @override
   String get identity => '@me:example.org:DEVICE';
 
@@ -90,6 +93,7 @@ class _Participant implements lk.LocalParticipant {
   @override
   Future<lk.LocalTrackPublication?> setMicrophoneEnabled(bool enabled,
       {lk.AudioCaptureOptions? audioCaptureOptions}) async {
+    if (enabled && failOpening) throw StateError('the microphone is gone');
     final mic = publications.firstOrNull;
     if (mic != null) {
       mic.muted = !enabled;
@@ -426,6 +430,25 @@ void main() {
     await session.setDeafened(true);
     await session.setDeafened(false);
     expect(participant.publications.single.muted, isFalse);
+  });
+
+  test('unmuting while deafened brings the others back without a microphone',
+      () async {
+    await joinPublishes();
+    await session.setDeafened(true);
+    expect(others().listenerDeafened, isTrue);
+    var changes = 0;
+    final sub = session.onStateChanged.listen((_) => changes++);
+
+    participant.failOpening = true;
+    await expectLater(session.setMicrophoneMute(false), throwsStateError);
+    await pumpEventQueue();
+
+    expect(session.isDeafened, isFalse);
+    expect(others().listenerDeafened, isFalse,
+        reason: 'the button says we hear them, so we do');
+    expect(changes, greaterThan(0), reason: 'and the button is told');
+    await sub.cancel();
   });
 
   test('a microphone future that fails: mute and deafen still work', () async {

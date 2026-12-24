@@ -223,109 +223,6 @@
     "type": "text",
     "placeholders": {}
   },
-  "labelBrowserDiagnosticId": "Diagnostic {diagnosticId}",
-  "@labelBrowserDiagnosticId": {
-    "description": "Under the message of an embedded browser page that failed: the diagnostic's opaque ID (such as d-3-7), to quote when reporting it",
-    "type": "text",
-    "placeholders": {
-      "diagnosticId": {}
-    }
-  },
-  "labelBrowserFailureSemantics": "{title}. Diagnostic {diagnosticId}",
-  "@labelBrowserFailureSemantics": {
-    "description": "What a screen reader announces for an embedded browser page that failed: the card's title (already translated), then the diagnostic's opaque ID",
-    "type": "text",
-    "placeholders": {
-      "title": {},
-      "diagnosticId": {}
-    }
-  },
-  "labelBrowserReconnecting": "Reconnecting browser…",
-  "@labelBrowserReconnecting": {
-    "description": "Over an embedded web page (a widget, a video) while the browser behind it restarts",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserReconnectingSemantics": "Reconnecting browser",
-  "@labelBrowserReconnectingSemantics": {
-    "description": "What a screen reader announces while the browser behind an embedded web page restarts",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserPageCrashed": "This embedded page crashed. Retry",
-  "@labelBrowserPageCrashed": {
-    "description": "Card in place of an embedded web page (a widget, a video) whose page crashed; asks to retry with the button below",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserGraphicsUnavailable": "Graphics unavailable. Retry",
-  "@labelBrowserGraphicsUnavailable": {
-    "description": "Card in place of an embedded web page when its graphics failed; asks to retry with the button below",
-    "type": "text",
-    "placeholders": {}
-  },
-  "promptBrowserRetry": "Retry",
-  "@promptBrowserRetry": {
-    "description": "Button on the card of an embedded web page that failed: loads the page again",
-    "type": "text",
-    "placeholders": {}
-  },
-  "promptBrowserReportDiagnostics": "Report diagnostics",
-  "@promptBrowserReportDiagnostics": {
-    "description": "Button on the card of an embedded web page that failed: sends the failure's diagnostics",
-    "type": "text",
-    "placeholders": {}
-  },
-  "promptBrowserCopyDiagnosticId": "Copy diagnostic ID",
-  "@promptBrowserCopyDiagnosticId": {
-    "description": "Button on the card of an embedded web page that failed: copies the failure's opaque diagnostic ID",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserRetryPageHint": "Retry loading this page",
-  "@labelBrowserRetryPageHint": {
-    "description": "What a screen reader says the Retry button does, on the card of an embedded web page that failed",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserClosePageHint": "Close this page",
-  "@labelBrowserClosePageHint": {
-    "description": "What a screen reader says the Close button does, on the card of an embedded web page that failed",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserReportDiagnosticsHint": "Report diagnostics for this failure",
-  "@labelBrowserReportDiagnosticsHint": {
-    "description": "What a screen reader says the Report diagnostics button does, on the card of an embedded web page that failed",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserCopyDiagnosticIdHint": "Copy diagnostic ID {diagnosticId}",
-  "@labelBrowserCopyDiagnosticIdHint": {
-    "description": "What a screen reader says the Copy diagnostic ID button does; diagnosticId is the opaque ID, such as d-3-7",
-    "type": "text",
-    "placeholders": {
-      "diagnosticId": {}
-    }
-  },
-  "labelBrowserRuntimeUnavailable": "Embedded browser unavailable. Retry browser",
-  "@labelBrowserRuntimeUnavailable": {
-    "description": "Card in place of an embedded web page when the browser that draws it could not run; asks to start it again with the button below",
-    "type": "text",
-    "placeholders": {}
-  },
-  "promptBrowserRetryBrowser": "Retry browser",
-  "@promptBrowserRetryBrowser": {
-    "description": "Button on the card shown when the embedded browser could not run: starts it again",
-    "type": "text",
-    "placeholders": {}
-  },
-  "labelBrowserRetryBrowserHint": "Retry starting the embedded browser",
-  "@labelBrowserRetryBrowserHint": {
-    "description": "What a screen reader says the Retry browser button does",
-    "type": "text",
-    "placeholders": {}
-  },
   "labelBrowserStandaloneClosed": "Standalone browser closed",
   "@labelBrowserStandaloneClosed": {
     "description": "In the app where a web page shows in a browser window of its own (Windows), once that window closed",
@@ -376,6 +273,20 @@
     "type": "text",
     "placeholders": {
       "roomName": {}
+    }
+  },
+  "labelAppAccountSignedOut": "Signed out",
+  "@labelAppAccountSignedOut": {
+    "description": "Title of the alert on the Home screen when the server ended an account's session on this device",
+    "type": "text",
+    "placeholders": {}
+  },
+  "messageAppAccountSignedOut": "The server signed {account} out of this device. Sign in again to use it here.",
+  "@messageAppAccountSignedOut": {
+    "description": "Alert on the Home screen when the server ended an account's session on this device (signed out from another device, for example); account is the account's full id",
+    "type": "text",
+    "placeholders": {
+      "account": {}
     }
   },
   "errorDjNotConnected": "Not connected to the call",

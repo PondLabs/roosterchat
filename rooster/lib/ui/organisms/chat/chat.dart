@@ -183,6 +183,7 @@ class ChatState extends State<Chat> {
   Future<void> loadTimeline() async {
     ErrorUtils.tryRun(context, () async {
       var t = await room.getTimeline(contextEventId: initialEventId);
+      if (!mounted) return;
       setState(() {
         _timeline = t;
       });
@@ -196,6 +197,10 @@ class ChatState extends State<Chat> {
 
       var threadTimeline = await threadsComponent!.getThreadTimeline(
           roomTimeline: timeline, threadRootEventId: widget.threadId!);
+      if (!mounted) {
+        await threadTimeline?.close();
+        return;
+      }
       setState(() {
         _timeline = threadTimeline;
       });

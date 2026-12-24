@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:rooster/browser_runtime.dart';
+import 'package:rooster/browser_runtime/windows_browser_runtime.dart'
+    show linuxCefSandboxUsable;
 import 'package:rooster/client/components/video_embed/media_embed_adapter.dart';
 import 'package:rooster/client/components/video_embed/video_playback_source.dart';
 import 'package:test/test.dart';

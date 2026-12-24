@@ -103,6 +103,7 @@ void main() {
     )) as MatrixRoom;
     final mxRoom = room.matrixRoom;
     await until(() => mxRoom.encrypted, what: 'encryption on');
+    await mxRoom.postLoad(); // as opening the room does
     await mxRoom.sendTextEvent('said before the invite');
     final mx = alice.getMatrixClient();
     final sharing = MatrixHistorySharing(mxRoom);

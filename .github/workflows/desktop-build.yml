@@ -307,6 +307,13 @@ jobs:
         shell: powershell
         run: ./tools/windows_drop_smoke.ps1 -Bundle $env:BUNDLE
 
+      # Opens the built app, launches it a second time, closes it, and fails
+      # when either copy crashes on its way out.
+      - name: Open and close the Windows build
+        if: env.TARGET_OS == 'windows'
+        shell: powershell
+        run: ./tools/windows_quit_smoke.ps1 -Bundle $env:BUNDLE
+
       # Plays a real YouTube embed through the host and keeps the last frame,
       # so every run shows whether the video plays.  YouTube may refuse
       # datacenter addresses, so this cannot fail the build.

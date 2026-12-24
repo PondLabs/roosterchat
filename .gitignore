@@ -24,6 +24,8 @@ rooster/web/e2ee.worker.dart.js
 rooster/web/audio_dsp.wasm
 third_party/**/.dart_tool/
 third_party/**/pubspec.lock
+# prepare-web.sh and the encryption tests build it in place.
+third_party/flutter_vodozemac/rust/target/
 
 # local worktrees created inside the repo by agent sessions
 .claude/worktrees/

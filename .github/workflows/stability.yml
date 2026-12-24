@@ -100,12 +100,18 @@ jobs:
           set -o pipefail
           flutter test --reporter json \
             unit_test/stability unit_test/matrix_user_presence_test.dart \
-            unit_test/runtime_lifecycle_test.dart unit_test/surface_recovery_test.dart \
+            unit_test/runtime_lifecycle_test.dart \
             unit_test/url_preview_widget_test.dart unit_test/timeline_event_view_url_previews_test.dart \
             unit_test/video_player_controller_test.dart unit_test/video_player_controls_test.dart \
             unit_test/soundboard/soundboard_engine_test.dart \
             unit_test/voice_health/microphone_health_test.dart unit_test/voice_health/remote_audio_watch_test.dart \
             | tee stability-tests.jsonl
+      # Swaps one build for another with the script the app starts to update
+      # itself: only Windows can run it.
+      - name: Update swap on Windows
+        if: runner.os == 'Windows'
+        working-directory: rooster
+        run: flutter test unit_test/updater/windows_swap_test.dart
       - name: Profile the timeline in the native application
         working-directory: rooster
         run: |
@@ -119,6 +125,18 @@ jobs:
               --target=integration_test/stability_test.dart -d '${{ matrix.platform }}' --profile \
               --dart-define=PLATFORM='${{ matrix.platform }}' 2>&1 | tee stability-profile.log
           fi
+      # The real app this time, not the workload: opened, launched a second
+      # time and closed. Neither copy may crash on its way out. Here as well
+      # as on the release build (desktop-build.yml), so a pull request knows.
+      - name: Open and close the Windows app
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Push-Location rooster
+          flutter build windows --profile --dart-define=PLATFORM=windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          ./tools/windows_quit_smoke.ps1 -Bundle rooster/build/windows/x64/runner/Profile
       - name: Collect macOS crash diagnostics
         if: failure() && runner.os == 'macOS'
         run: |
@@ -182,7 +200,25 @@ jobs:
           flutter test --platform chrome --reporter json --dart-define=PLATFORM=web \
             test/unit_test/stability test/unit_test/matrix_user_presence_test.dart \
             test/unit_test/url_preview_widget_test.dart test/unit_test/timeline_event_view_url_previews_test.dart \
+            test/unit_test/upload_status/web_paste_limit_test.dart \
+            test/unit_test/upload_status/web_drop_limit_test.dart \
+            test/unit_test/upload_status/web_upload_progress_test.dart \
+            test/unit_test/upload_cancel/web_cancel_test.dart \
+            test/unit_test/speed_log/web_upload_test.dart \
             | tee stability-tests.jsonl
+      # These skip unless they run through their fake media server, which
+      # decrypts what went up with the encryption library.
+      - name: File uploads in Chrome, against a server
+        working-directory: rooster
+        env:
+          CHROME_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
+          VODOZEMAC_LIB_DIR: ${{ github.workspace }}/third_party/flutter_vodozemac/rust/target/release
+        run: |
+          cargo build --release --manifest-path ../third_party/flutter_vodozemac/rust/Cargo.toml
+          dart run unit_test/upload_stream/web_upload_server.dart \
+            flutter test --platform chrome --dart-define=PLATFORM=web \
+            test/unit_test/upload_stream/web_file_send_test.dart \
+            test/unit_test/upload_stream/web_upload_memory_test.dart
       - name: Release rendering workload in Chrome
         working-directory: rooster
         env:

@@ -11,7 +11,11 @@ import 'package:rooster/client/matrix/components/voip_room/matrix_livekit_voip_s
 import 'package:rooster/client/matrix/matrix_room.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:matrix/matrix.dart' as matrix;
-import 'package:test/test.dart';
+import 'package:rooster/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'noise_suppression/fakes.dart';
 
 /// The screen capture behind a local screen share track. Stopping the track is
 /// what stops the capture: on Windows that is what takes the OS "your screen
@@ -163,6 +167,18 @@ class _Publication implements lk.LocalTrackPublication<lk.LocalTrack> {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _VideoPublication
+    implements lk.LocalTrackPublication<lk.LocalVideoTrack> {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AudioPublication
+    implements lk.LocalTrackPublication<lk.LocalAudioTrack> {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// The bits of `livekit_client`'s `LocalParticipant` the stop path goes
 /// through, with the same semantics as livekit_client 2.7.0:
 ///
@@ -224,6 +240,40 @@ class _LocalParticipant implements lk.LocalParticipant {
     if (publication == null) return null;
     await publication.mute(stopOnMute: true);
     return publication;
+  }
+
+  /// The tracks a share published, and the kind whose publish fails.
+  final List<lk.LocalTrack> published = [];
+  lk.TrackType? failPublishing;
+
+  Future<void> _publish(lk.LocalTrack track) async {
+    if (track.kind == failPublishing) {
+      throw Exception('the connection dropped while publishing');
+    }
+    published.add(track);
+    final sid = 'TR_${track.source.name}';
+    trackPublications[sid] = _Publication(
+        sid: sid,
+        participant: this,
+        track: track,
+        source: track.source,
+        kind: track.kind);
+  }
+
+  @override
+  Future<lk.LocalTrackPublication<lk.LocalVideoTrack>> publishVideoTrack(
+      lk.LocalVideoTrack track,
+      {lk.VideoPublishOptions? publishOptions}) async {
+    await _publish(track);
+    return _VideoPublication();
+  }
+
+  @override
+  Future<lk.LocalTrackPublication<lk.LocalAudioTrack>> publishAudioTrack(
+      lk.LocalAudioTrack track,
+      {lk.AudioPublishOptions? publishOptions}) async {
+    await _publish(track);
+    return _AudioPublication();
   }
 
   @override
@@ -434,6 +484,9 @@ class _MatrixRoomImpl implements MatrixRoom {
   final String displayName = 'Test Room';
 
   @override
+  final bool isE2EE = false;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -534,6 +587,7 @@ void main() {
   void simulateFullReconnect() => participant.trackPublications.clear();
 
   setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
     // ignore: invalid_use_of_visible_for_testing_member
     AudioProcessingManager.debugInstance = UnsupportedAudioProcessingManager();
   });
@@ -552,6 +606,43 @@ void main() {
     // The session's volume timer only stops itself once the call has ended.
     session.state = VoipState.ended;
     await Future.delayed(const Duration(milliseconds: 250));
+  });
+
+  group('a share that does not get published', () {
+    late FakeWebrtcChannel webrtc;
+
+    setUp(() async {
+      // ignore: invalid_use_of_visible_for_testing_member
+      SharedPreferences.setMockInitialValues({});
+      await preferences.init();
+      webrtc = FakeWebrtcChannel()..install();
+    });
+
+    // Picked a screen, hung up before it opened: the hang up had stopped the
+    // captures there were by then, and this one went on with no call and no
+    // button to stop it.
+    test('a call hung up while the screen opens does not keep capturing it',
+        () async {
+      webrtc.onGetDisplayMedia = () async => session.state = VoipState.ended;
+      await session.setScreenShare(WebrtcBrowserScreenCaptureSource());
+
+      expect(webrtc.stoppedTracks, containsAll(['screen-1', 'screen-audio-1']));
+      expect(participant.published, isEmpty);
+    });
+
+    for (final kind in [lk.TrackType.VIDEO, lk.TrackType.AUDIO]) {
+      test('a failure to publish its ${kind.name} stops all of it', () async {
+        participant.failPublishing = kind;
+        await expectLater(
+            session.setScreenShare(WebrtcBrowserScreenCaptureSource()),
+            throwsException);
+
+        expect(
+            webrtc.stoppedTracks, containsAll(['screen-1', 'screen-audio-1']));
+        expect(participant.trackPublications, isEmpty);
+        expect(session.isSharingScreen, isFalse);
+      });
+    }
   });
 
   test('stop while the publication is there stops the capture', () async {

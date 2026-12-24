@@ -172,6 +172,8 @@ class _AudioPlayerState extends State<AudioPlayer> {
 
   void loadAudio() async {
     var uri = await widget.file.resolve();
+    // Closed meanwhile: it would start playing with nothing to stop it.
+    if (!mounted) return;
 
     if (uri != null) {
       player.open(Media(uri.toString()));
@@ -209,9 +211,11 @@ class _AudioPlayerState extends State<AudioPlayer> {
   }
 
   void onDownloadProgressChanged(DownloadProgress event) {
-    print(event);
+    if (!mounted) return;
     setState(() {
-      downloadProgress = event.downloaded.toDouble() / event.total.toDouble();
+      // A server that does not say how long the file is: no fraction to show.
+      downloadProgress =
+          event.total > 0 ? event.downloaded / event.total : null;
     });
   }
 }

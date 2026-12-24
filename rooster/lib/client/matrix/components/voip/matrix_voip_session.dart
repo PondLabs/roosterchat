@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:rooster/client/client.dart';
 import 'package:rooster/config/platform_utils.dart';
 import 'package:rooster/client/components/voip/android_screencapture_source.dart';
@@ -46,6 +47,7 @@ class MatrixVoipSession implements VoipSession {
     session.onCallStateChanged.stream.listen((event) {
       _onStateChanged.add(null);
       _onConnectionChanged.add(state);
+      if (state == VoipState.ended) _disposeStreams();
     });
 
     Timer.periodic(Duration(milliseconds: 200), (timer) {
@@ -100,9 +102,18 @@ class MatrixVoipSession implements VoipSession {
       session.localUserMediaStream?.isVideoMuted() == false;
 
   @override
-  VoipStream? get remoteUserMediaStream => session.remoteUserMediaStream != null
-      ? MatrixVoipStream(session.remoteUserMediaStream!, this)
-      : null;
+  VoipStream? get remoteUserMediaStream {
+    // The one in [streams]: a new one each time opened a renderer each time.
+    final id = session.remoteUserMediaStream?.stream?.id;
+    if (id == null) return null;
+    return streams.firstWhereOrNull((stream) => stream.streamId == id);
+  }
+
+  void _disposeStreams() {
+    for (final stream in streams.whereType<MatrixVoipStream>()) {
+      unawaited(stream.dispose());
+    }
+  }
 
   @override
   late List<VoipStream> streams;
@@ -325,6 +336,10 @@ class MatrixVoipSession implements VoipSession {
 
   void initStreams() {
     List<MatrixVoipStream> result = List.empty(growable: true);
+    streams = result;
+    // Made only to say that the call ended (MatrixVoipComponent): it shows
+    // nothing, and nobody would close what it opened.
+    if (state == VoipState.ended) return;
 
     var s = List<matrix.WrappedMediaStream>.from(session.getLocalStreams,
         growable: true);
@@ -340,8 +355,6 @@ class MatrixVoipSession implements VoipSession {
         result.add(MatrixVoipStream(stream, this));
       }
     }
-
-    streams = result;
   }
 
   bool shouldAddStream(matrix.WrappedMediaStream stream) {
@@ -377,7 +390,11 @@ class MatrixVoipSession implements VoipSession {
   }
 
   void onStreamRemoved(matrix.WrappedMediaStream event) {
-    streams.removeWhere((e) => e.streamId == event.stream?.id);
+    final gone = streams.where((e) => e.streamId == event.stream?.id).toList();
+    streams.removeWhere(gone.contains);
+    for (final stream in gone.whereType<MatrixVoipStream>()) {
+      unawaited(stream.dispose());
+    }
     _onStateChanged.add(null);
   }
 

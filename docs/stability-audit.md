@@ -189,3 +189,53 @@ Additional candidates found during review require focused reproduction:
 image decoding listeners without error completion and ownership of context
 timelines when overlapping requests complete.
 Treat these as investigation leads, not confirmed defects or completed fixes.
+
+## Second pass, 2026-12-24
+
+Baseline: v1.51.3 (`fa93700d`). Report: "app seems to be crashing and a little
+weird".
+
+### The crash
+
+On the reporter's Windows machine, 43 of the crash reports Windows had kept
+were the same one: an access violation in `flutter_windows.dll`, at
+`FlutterWindowsView::GetEngine` on a null view, while quitting.
+`window_manager`'s `destroy()` posts the quit message without destroying the
+window, so `FlutterWindow::OnDestroy` never ran and the engine was torn down
+from the window's destructor, which still handed its messages to it. The
+destructor now runs `OnDestroy` (`windows/runner/flutter_window.cpp`).
+`tools/windows_quit_smoke.ps1` opens the real app, launches it a second time,
+closes both and fails on any exit code but 0; it runs on every pull request
+(`stability.yml`) and on the release build (`desktop-build.yml`).
+
+### Confirmed defects and corrections
+
+| What was seen | Cause | Test |
+| --- | --- | --- |
+| An account signed out by itself after a failed start | A database that would not open made the SDK erase the account | `matrix_session/account_survives_test.dart` |
+| An account ended by the server stayed, every action on it failing | Nothing listened for the end of the session | `matrix_session/session_end_test.dart` |
+| Messages on the wrong row, or gone, after a gap in the sync | The SDK dropped events without telling the chat | `matrix_timeline/open_chat_sync_test.dart` |
+| No newer or older messages after one failed request | The "loading" flags stayed set | same |
+| The oldest messages of a room never showed | The last page of the history comes without an `end`, and was thrown away | `matrix_timeline/everyday_actions_test.dart` |
+| An invitation taken back, or answered elsewhere, stayed in the list | The list only ever grew | same |
+| Sounds a little off for the rest of the call: a share that failed to publish kept capturing, a sound kept playing | Tracks and players with no owner after a failure | `screen_share_stop_test.dart`, `soundboard/` |
+| Leaving a call while a camera, a share or an activity was starting | Work finishing on a call already closed | `call_activity/launch_test.dart`, `call_join/` |
+| A theme's zip could write outside the themes folder | Entry names were used as they came | `theme_archive_test.dart` |
+
+### Tests
+
+About forty tests were removed: checks that could not fail (a fake runtime
+tested against itself), that never ran (they needed a photo or a variable
+nobody sets), or that covered code no part of the app used, which went with
+them (nine modules of `lib/browser_runtime`, five of `rust/rust`). The
+encryption tests, seven browser upload tests and the Windows update swap were
+in the repository but ran nowhere; CI runs them now. Fourteen encryption tests
+had gone stale unseen: they read a room's members without opening it, which
+stopped loading them in the October performance pass.
+
+### Not covered
+
+The CEF hosts, the sign-in flows (OAuth, SSO, QR code), the sliding sync
+transport, the web database and the Linux, web and Android notifiers were not
+reviewed. Android and iOS were not run. The missing tests noticed on the way:
+Android background notifications, and choosing a microphone or a speaker.

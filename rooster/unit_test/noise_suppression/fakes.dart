@@ -28,6 +28,9 @@ class FakeWebrtcChannel {
   /// Runs while the platform opens a capture.
   Future<void> Function()? onGetUserMedia;
 
+  /// Runs while the platform opens a screen capture (the picker, on the web).
+  Future<void> Function()? onGetDisplayMedia;
+
   void install() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -49,6 +52,28 @@ class FakeWebrtcChannel {
               {'id': 'mic-$n', 'label': 'mic', 'kind': 'audio', 'enabled': true}
             ],
             'videoTracks': [],
+          };
+        case 'getDisplayMedia':
+          await onGetDisplayMedia?.call();
+          final n = ++_next;
+          return {
+            'streamId': 'screen-stream-$n',
+            'audioTracks': [
+              {
+                'id': 'screen-audio-$n',
+                'label': 'system',
+                'kind': 'audio',
+                'enabled': true
+              }
+            ],
+            'videoTracks': [
+              {
+                'id': 'screen-$n',
+                'label': 'screen',
+                'kind': 'video',
+                'enabled': true
+              }
+            ],
           };
         case 'mediaStreamTrackSetEnable':
           enableCalls.add('${args['trackId']}=${args['enabled']}');

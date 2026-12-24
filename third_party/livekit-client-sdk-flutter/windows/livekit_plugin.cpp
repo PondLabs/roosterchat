@@ -79,7 +79,10 @@ public:
         std::make_unique<AudioVisualizer>(bar_count_, is_centered_);
     ((libwebrtc::RTCAudioTrack *)media_track_.get())->AddSink(this);
   }
-  ~VisualizerSink() override {}
+  // ROOSTER: the track calls OnData from the audio thread for as long as it
+  // knows this sink, so a sink never goes without telling it: replaced by a
+  // second start, or with the plugin.
+  ~VisualizerSink() override { RemoveSink(); }
 
 public:
   void OnData(const void *audio_data, int bits_per_sample, int sample_rate,
@@ -247,20 +250,14 @@ void LiveKitPlugin::HandleMethodCall(
     }
     flutter::EncodableMap args =
         GetValue<flutter::EncodableMap>(*method_call.arguments());
-    std::string trackId = findString(args, "trackId");
     std::string visualizerId = findString(args, "visualizerId");
 
-    libwebrtc::scoped_refptr<libwebrtc::RTCMediaTrack> media_track =
-        webrtc_instance_->MediaTrackForId(trackId);
-    if (!media_track) {
-      result->Error("Track Not Found", "No media track found for the given ID");
-      return;
-    }
-
+    // ROOSTER: the sink holds its track, so it is found by its own id. Looked
+    // up by the track's, it stayed for good whenever the track had gone first,
+    // which is every hang up.
     mutex_.lock();
     auto it = visualizers_.find(visualizerId);
     if (it != visualizers_.end()) {
-      it->second->RemoveSink();
       visualizers_.erase(it);
       mutex_.unlock();
     } else {

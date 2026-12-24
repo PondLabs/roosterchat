@@ -33,8 +33,7 @@ class FakeVoipSession implements VoipSession {
   @override
   Future<void> setMicrophoneMute(bool state) async {
     isMicrophoneMuted = state;
-    // Se o usuário tentar desmutar o microfone enquanto ensurdecido,
-    // o deafen deve ser cancelado (comportamento Discord)
+    // Unmuting while deafened undeafens too, as in Discord.
     if (!state && isDeafened) {
       isDeafened = false;
       _restoreStreamsVolume();
@@ -118,98 +117,6 @@ class FakeVoipStream implements VoipStream {
 }
 
 void main() {
-  group("VoipSession Deafen Contract", () {
-    test("Deafening mutes microphone and silences all incoming audio streams",
-        () async {
-      final session = FakeVoipSession();
-      final stream1 = FakeVoipStream(
-        direction: VoipStreamDirection.incoming,
-        type: VoipStreamType.audio,
-        streamUserId: "@user1:matrix.org",
-        userConfiguredVolume: 0.8,
-      );
-      session.addStream(stream1);
-
-      expect(session.isDeafened, isFalse);
-      expect(session.isMicrophoneMuted, isFalse);
-      expect(stream1.currentPlayingVolume, equals(0.8));
-
-      await session.setDeafened(true);
-
-      expect(session.isDeafened, isTrue);
-      expect(session.isMicrophoneMuted, isTrue);
-      expect(stream1.currentPlayingVolume, equals(0.0));
-      // Garante que o volume configurado pelo usuário não foi destruído
-      expect(stream1.userConfiguredVolume, equals(0.8));
-    });
-
-    test("Undeafening restores microphone and incoming stream volume",
-        () async {
-      final session = FakeVoipSession();
-      final stream1 = FakeVoipStream(
-        direction: VoipStreamDirection.incoming,
-        type: VoipStreamType.audio,
-        streamUserId: "@user1:matrix.org",
-        userConfiguredVolume: 0.75,
-      );
-      session.addStream(stream1);
-
-      await session.setDeafened(true);
-      expect(session.isDeafened, isTrue);
-      expect(session.isMicrophoneMuted, isTrue);
-      expect(stream1.currentPlayingVolume, equals(0.0));
-
-      await session.setDeafened(false);
-      expect(session.isDeafened, isFalse);
-      expect(session.isMicrophoneMuted, isFalse);
-      expect(stream1.currentPlayingVolume, equals(0.75));
-    });
-
-    test("Incoming audio streams added while deafened are immediately silenced",
-        () async {
-      final session = FakeVoipSession();
-      await session.setDeafened(true);
-
-      final stream2 = FakeVoipStream(
-        direction: VoipStreamDirection.incoming,
-        type: VoipStreamType.audio,
-        streamUserId: "@user2:matrix.org",
-        userConfiguredVolume: 1.0,
-      );
-      session.addStream(stream2);
-
-      expect(stream2.currentPlayingVolume, equals(0.0));
-      expect(stream2.userConfiguredVolume, equals(1.0));
-
-      await session.setDeafened(false);
-      expect(stream2.currentPlayingVolume, equals(1.0));
-    });
-
-    test(
-        "Unmuting microphone while deafened automatically cancels deafen (Discord rule)",
-        () async {
-      final session = FakeVoipSession();
-      final stream1 = FakeVoipStream(
-        direction: VoipStreamDirection.incoming,
-        type: VoipStreamType.audio,
-        streamUserId: "@user1:matrix.org",
-        userConfiguredVolume: 0.9,
-      );
-      session.addStream(stream1);
-
-      await session.setDeafened(true);
-      expect(session.isDeafened, isTrue);
-      expect(session.isMicrophoneMuted, isTrue);
-
-      // Usuário tenta desmutar o microfone
-      await session.setMicrophoneMute(false);
-
-      expect(session.isMicrophoneMuted, isFalse);
-      expect(session.isDeafened, isFalse);
-      expect(stream1.currentPlayingVolume, equals(0.9));
-    });
-  });
-
   group("CallManager Deafen Coordination", () {
     test("deafen(), undeafen() and toggleDeafen() control active sessions", () {
       final clientManager = ClientManager();
@@ -248,19 +155,18 @@ void main() {
       expect(callManager.isDeafened, isTrue);
       expect(session.isMicrophoneMuted, isTrue);
 
-      // Desmutar pelo CallManager deve remover deafen e desmutar mic
+      // Unmuting undeafens and opens the microphone.
       callManager.unmute();
       expect(callManager.isDeafened, isFalse);
       expect(session.isDeafened, isFalse);
       expect(session.isMicrophoneMuted, isFalse);
 
-      // Novamente com toggleMute()
+      // The same through toggleMute().
       callManager.deafen();
       expect(callManager.isDeafened, isTrue);
       expect(session.isMicrophoneMuted, isTrue);
 
-      callManager
-          .toggleMute(); // Estava mutado por deafen -> deve desmutar e des-ensurdecer
+      callManager.toggleMute();
       expect(callManager.isDeafened, isFalse);
       expect(session.isDeafened, isFalse);
       expect(session.isMicrophoneMuted, isFalse);

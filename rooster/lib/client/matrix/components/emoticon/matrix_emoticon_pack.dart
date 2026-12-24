@@ -47,12 +47,12 @@ class MatrixEmoticonPack implements EmoticonPack {
     final byShortcode = <String, MatrixEmoticon>{};
 
     for (final e in images.entries) {
-      final url = e.value.tryGet<String>("url");
-      if (url == null) continue;
+      final url = Uri.tryParse(e.value.tryGet<String>("url") ?? "");
+      if (url == null || !url.hasScheme) continue;
       final shortCode = e.key;
       final usages = e.value.tryGetList<String>("usage");
       final emoteUsage = usagesArrayToUsage(usages);
-      final emote = MatrixEmoticon(Uri.parse(url), matrixClient,
+      final emote = MatrixEmoticon(url, matrixClient,
           packUsage: packUsage, shortcode: shortCode, usage: emoteUsage);
       emotesList.add(emote);
       if (emote.isEmoji) emojiList.add(emote);
@@ -94,11 +94,10 @@ class MatrixEmoticonPack implements EmoticonPack {
     _imageCached = true;
     final pack = state.tryGetMap<String, dynamic>("pack");
 
-    final url = pack?.tryGet<String>("avatar_url");
+    final url = Uri.tryParse(pack?.tryGet<String>("avatar_url") ?? "");
 
-    if (url != null) {
-      _cachedImage = MatrixMxcImage(
-          Uri.parse(url), component.client.getMatrixClient(),
+    if (url != null && url.hasScheme) {
+      _cachedImage = MatrixMxcImage(url, component.client.getMatrixClient(),
           doFullres: true, fullResHeight: 64);
     }
 

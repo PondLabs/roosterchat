@@ -57,6 +57,7 @@ void main() {
         enableE2EE: true,
       )) as MatrixRoom;
       await until(() => room.matrixRoom.encrypted, what: 'encryption on');
+      await room.matrixRoom.postLoad(); // as opening the room does
     });
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox());

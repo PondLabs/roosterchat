@@ -4,6 +4,12 @@ Client-side noise suppression, input gate and far-end ducking for voice
 rooms. Everything runs on the user's own device before audio leaves the
 client. Browser support is a first-class target.
 
+Status (2026-12-24): suppression a little stronger again. What the change
+of 2026-12-22 gave back was also a song next door and a restaurant's
+chatter: 8 of 85 dB were left of the suppression. A sound now has to be
+pitched for 80 ms instead of 30 before it is put back, and DeepFilterNet's
+post-filter is on. See the numbers under "Human sounds that are not speech".
+
 Status (2026-12-22): "noise suppression kills too much sound". It did:
 DeepFilterNet takes every human sound that is not speech for noise. A
 giggle, a scream, a whistle and a voice at -50 dBFS left the client as
@@ -517,8 +523,10 @@ a laugh from the noises people complain about. `vocal.rs` puts the
 microphone back, and opens the gate, when
 
 - the sound has a pitch between 100 Hz and 3.2 kHz (normalised
-  autocorrelation over 0.7) for 30 ms, which is what the model's output
-  trails the microphone by, so nothing is cut off the start;
+  autocorrelation over 0.7) for 80 ms (`vocal::RUN_BLOCKS`). Until
+  2026-12-24 it was 30 ms, which is what the model's output trails the
+  microphone by: nothing was cut off the start, but something in a crowd or
+  a song is always pitched for 30 ms;
 - it stands 10 dB above the room, whose level follows a steady sound: a fan
   never does, and a machine that starts does for about a second;
 - it is not ringing out (6 dB under a moment ago), as a table does after a
@@ -531,12 +539,32 @@ microphone back, and opens the gate, when
 It lets go 400 ms after the last such sound, for the breaths between the
 bursts of a laugh; a key pressed in that time is heard.
 
+The table above was measured with the 30 ms wait. What the 80 ms wait and the
+post-filter (`dfn::POST_FILTER_BETA`, 0.02) changed, on the recordings in
+`testdata`, in dB removed:
+
+| Sound | At -38 dBFS | At -26 dBFS |
+|---|---|---|
+| a pop song | 8 → 85 | 6 → 75 |
+| a restaurant | 8 → 87 | 7 → 26 |
+| a crowd talking | 88 → 93 | 71 → 74 |
+| a mechanical keyboard | 82 → 88 | 91 → 99 |
+| hand claps | 86 → 99 | 83 → 95 |
+| a piano | 84 → 89 | 32 → 34 |
+| an electronic beat | 4 → 6 | 1 → 3 |
+
+What it costs: a giggle 0.3 dB, a scream 3.2 dB (2.5 before), a voice at
+-46 to -50 dBFS 0.6 to 1.2 dB (0.1 to 0.3 before), speech in noise 0.1 dB of
+SI-SDR, clean speech nothing.
+
 What is still not perfect:
 
-- **Sounds with a pitch that are not people**: music, dogs, a doorbell.
+- **Sounds with a steady pitch that are not people**: a melody, dogs, a
+  doorbell, a phone, a beeping appliance. These still come through whole.
   "Keep laughs, shouts and singing" off is the way back.
 - **The breathy parts of a laugh, a cough or a sneeze** have no pitch and
-  are still cut when they come first.
+  are still cut when they come first, and so are the first 50 ms of a
+  pitched sound the model takes for noise.
 - **RNNoise alone** (the model loading, or sitting out a busy machine): there
   is nothing to compare, and nothing is put back.
 
@@ -648,7 +676,7 @@ Vendored LiveKit and flutter-webrtc changes are marked `// ROOSTER`.
 # 52 unit tests, 15 recording driven ones (tests/speaker_bleed.rs), 5 on
 # knocking (tests/impulsive_noise.rs), 18 on background noise
 # (tests/background_noise.rs), 8 on bad samples (tests/non_finite.rs),
-# 8 on the user's own voice (tests/voice_gate.rs) and 3 on laughs, screams
+# 8 on the user's own voice (tests/voice_gate.rs) and 4 on laughs, screams
 # and quiet voices (tests/vocal_sounds.rs)
 cargo test -p audio_dsp
 # every scenario with its measured numbers
@@ -703,6 +731,7 @@ tools/voice_dsp/native_noise_loop.sh
 | The ducker takes the microphone 20 dB down for as long as the far end is heard and the user is silent, lets go when it stops, and does nothing when turned off | `tests/voice_gate.rs`, `gate` unit tests | ci `test` |
 | A voice at -42 dBFS gets through, and the gate is shut before it | `tests/voice_gate.rs` | ci `test` |
 | A giggle, a scream and a voice at -50 dBFS get through; with the setting off they do not | `tests/vocal_sounds.rs` | ci `test` |
+| A restaurant's chatter and a pop song at -38 dBFS stay removed (over 60 dB) with that setting on | `tests/vocal_sounds.rs` | ci `test` |
 | The delay the DSP reports (`Dsp::latency`) is the delay in the audio, for every setting that changes it | `tests/voice_gate.rs` | ci `test` |
 | A model loading in the background takes over after its warm-up; a disabled one leaves RNNoise suppressing | `audio_dsp` unit tests | ci `test` |
 | In the app's own create path (FFI, model built in the background) DeepFilterNet takes over and suppresses | `native_dsp_test.dart` | ci `test` |

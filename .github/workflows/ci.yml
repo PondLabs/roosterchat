@@ -81,7 +81,7 @@ jobs:
       - name: Verify locked CEF release inputs
         run: |
           python3 tools/cef_runtime.py validate-lock
-          python3 -m unittest tools.test_cef_runtime tools.test_cef_host_contract tools.test_check_bundle_arch tools.test_update_manifest tools.test_finish_macos_release
+          python3 -m unittest tools.test_cef_runtime tools.test_cef_host_contract tools.test_check_bundle_arch tools.test_update_manifest tools.test_finish_macos_release tools.test_stability_report
 
       - name: Setup Rust
         if: steps.find.outputs.rust_crates != '' || steps.find.outputs.dart == 'true'
@@ -106,6 +106,12 @@ jobs:
           cargo build -p audio_dsp
           cargo run -q -p audio_dsp --example noisy_speech -- target/voice-fixtures
 
+      # The encryption tests need the encryption library; without it they
+      # skip, and nothing says encrypted messages still work.
+      - name: Build vodozemac for its tests
+        if: steps.find.outputs.dart == 'true'
+        run: cargo build --release --manifest-path third_party/flutter_vodozemac/rust/Cargo.toml
+
       # The soundboard playback-end test plays through media_kit's real
       # player on mpv's null audio output
       # (rooster/unit_test/soundboard/mediakit_playback_end_test.dart); without
@@ -119,9 +125,12 @@ jobs:
       - name: Dart unit tests
         if: steps.find.outputs.dart == 'true'
         working-directory: rooster
+        env:
+          VODOZEMAC_LIB_DIR: ${{ github.workspace }}/third_party/flutter_vodozemac/rust/target/release
         run: |
           dart run scripts/codegen.dart
           flutter test unit_test
+          (cd ../widgets/calendar && flutter test)
 
       - name: Rust tests
         if: steps.find.outputs.rust_crates != ''

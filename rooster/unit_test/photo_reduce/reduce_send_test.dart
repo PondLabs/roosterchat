@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:exif/exif.dart';
@@ -74,53 +73,6 @@ void main() {
     expect(readImageHeader(bytes)!.orientation, 1,
         reason: "upright pixels, no orientation tag");
   }
-
-  test(
-      "the 12 MP photo goes as a 2,560 x 1,920 JPEG under 1.5 MB, with no "
-      "metadata, its GPS included",
-      skip: sampleDir == null
-          ? "set SPEED_SAMPLE_DIR to the folder with photo12mp.jpg"
-          : null, () async {
-    final photo = File("$sampleDir/photo12mp.jpg").readAsBytesSync();
-    expect(readImageHeader(photo)!.width, 4032);
-    // A camera's photo: its Exif with GPS.
-    final original = withExifOf(photo, fixture("gps_exif.jpg"));
-    expect(
-        (await readExifFromBytes(original)).keys.any((k) => k.contains("GPS")),
-        isTrue);
-
-    final (content, uploaded) = await send(await attached(original));
-
-    expect(engine.decodes, [(2560, 1920)], reason: "one decode, at 2,560");
-    expect(harness.sdkImagePasses, 0);
-    final info = content["info"] as Map<String, dynamic>;
-    expect((info["w"], info["h"]), (2560, 1920));
-    expect(info["mimetype"], "image/jpeg");
-    expect(info["size"], uploaded.length);
-    expect(readImageHeader(uploaded)!.mimeType, "image/jpeg");
-    final decoded = await engineDecode(uploaded);
-    expect((decoded.$1, decoded.$2), (2560, 1920));
-    expect(uploaded.length, lessThan(1500 * 1000));
-    await expectBareJpeg(uploaded);
-    final thumbnailInfo = info["thumbnail_info"] as Map<String, dynamic>;
-    expect((thumbnailInfo["w"], thumbnailInfo["h"]), (800, 600));
-
-    final reduce = log.spans
-        .toList()
-        .single
-        .steps
-        .firstWhere((s) => s.name == SpeedStep.reduce);
-    expect(reduce.values[SpeedValue.bytes], uploaded.length);
-
-    // ignore: avoid_print
-    print("photo12mp.jpg: ${original.length} bytes attached, "
-        "${uploaded.length} bytes sent, ${decoded.$1} x ${decoded.$2}; "
-        "segments ${jpegMarkersBeforeScan(uploaded).map((m) => m.toRadixString(16)).join(" ")}");
-    final out = Platform.environment["PHOTO_REDUCE_OUT"];
-    if (out != null) {
-      File("$out/photo12mp-reduced.jpg").writeAsBytesSync(uploaded);
-    }
-  });
 
   for (final (orientation, displayed) in [
     (6, (1707, 2560)),

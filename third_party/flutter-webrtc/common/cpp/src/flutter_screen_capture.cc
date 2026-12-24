@@ -222,6 +222,61 @@ void FlutterScreenCapture::GetDisplayMedia(
   EncodableMap params;
   params[EncodableValue("streamId")] = EncodableValue(uuid);
 
+  // VIDEO
+
+  // ROOSTER: what to capture is settled before the system audio starts. Both
+  // errors below used to leave the loopback running, with nothing left that
+  // could stop it, when the window to share had closed in the meantime.
+
+  EncodableMap video_constraints;
+  auto it = constraints.find(EncodableValue("video"));
+  if (it != constraints.end() && TypeIs<EncodableMap>(it->second)) {
+    video_constraints = GetValue<EncodableMap>(it->second);
+  }
+
+  scoped_refptr<MediaSource> source;
+  for (auto src : sources_) {
+    if (src->id().std_string() == source_id) {
+      source = src;
+    }
+  }
+
+#ifdef __linux__
+  // If the caller didn't specify a source (source_id == "0"), fall back to
+  // the first available screen. When a specific source_id was requested but
+  // isn't in the (possibly stale) cached list, rebuild the list and retry
+  // the match instead of silently capturing the wrong source.
+  if (!source.get() && !sources_.empty() && source_id == "0") {
+    source = sources_.front();
+  }
+  if (!source.get()) {
+    EncodableList types;
+    types.push_back(EncodableValue(std::string("screen")));
+    BuildDesktopSourcesList(types, true);
+    for (auto src : sources_) {
+      if (src->id().std_string() == source_id) {
+        source = src;
+      }
+    }
+    if (!source.get() && !sources_.empty() && source_id == "0") {
+      source = sources_.front();
+    }
+  }
+#endif
+
+  if (!source.get()) {
+    result->Error("Bad Arguments", "source not found!");
+    return;
+  }
+
+  scoped_refptr<RTCDesktopCapturer> desktop_capturer =
+      base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+
+  if (!desktop_capturer.get()) {
+    result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
+    return;
+  }
+
   // AUDIO
 
   bool capture_audio = false;
@@ -293,57 +348,6 @@ void FlutterScreenCapture::GetDisplayMedia(
     }
   } else {
     params[EncodableValue("audioTracks")] = EncodableValue(EncodableList());
-  }
-
-  // VIDEO
-
-  EncodableMap video_constraints;
-  auto it = constraints.find(EncodableValue("video"));
-  if (it != constraints.end() && TypeIs<EncodableMap>(it->second)) {
-    video_constraints = GetValue<EncodableMap>(it->second);
-  }
-
-  scoped_refptr<MediaSource> source;
-  for (auto src : sources_) {
-    if (src->id().std_string() == source_id) {
-      source = src;
-    }
-  }
-
-#ifdef __linux__
-  // If the caller didn't specify a source (source_id == "0"), fall back to
-  // the first available screen. When a specific source_id was requested but
-  // isn't in the (possibly stale) cached list, rebuild the list and retry
-  // the match instead of silently capturing the wrong source.
-  if (!source.get() && !sources_.empty() && source_id == "0") {
-    source = sources_.front();
-  }
-  if (!source.get()) {
-    EncodableList types;
-    types.push_back(EncodableValue(std::string("screen")));
-    BuildDesktopSourcesList(types, true);
-    for (auto src : sources_) {
-      if (src->id().std_string() == source_id) {
-        source = src;
-      }
-    }
-    if (!source.get() && !sources_.empty() && source_id == "0") {
-      source = sources_.front();
-    }
-  }
-#endif
-
-  if (!source.get()) {
-    result->Error("Bad Arguments", "source not found!");
-    return;
-  }
-
-  scoped_refptr<RTCDesktopCapturer> desktop_capturer =
-      base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
-
-  if (!desktop_capturer.get()) {
-    result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
-    return;
   }
 
   desktop_capturer->RegisterDesktopCapturerObserver(this);

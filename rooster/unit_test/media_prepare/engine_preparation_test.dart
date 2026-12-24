@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -14,10 +13,6 @@ import 'pictures.dart';
 
 /// The preparation with the real engine and the native encoder: sizes as
 /// displayed, the thumbnail's format, size and orientation.
-///
-/// The 12 MP photo is not in the repository: point SPEED_SAMPLE_DIR at a
-/// folder holding `photo12mp.jpg`, or its test is skipped. With
-/// T22_EVIDENCE_DIR set, the photo's thumbnail is written there.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const fixtures = "unit_test/fixtures/image_metadata";
@@ -110,35 +105,6 @@ void main() {
         expect(decoded.getPixel(10, 10).a, 0, reason: "the clear corner");
         expect(decoded.getPixel(700, 500).a, 255);
       }
-    }
-  });
-
-  final dir = Platform.environment["SPEED_SAMPLE_DIR"];
-  test("the 12 MP photo's thumbnail: JPEG, at most 250 kB, 800 px long",
-      skip: dir == null
-          ? "SPEED_SAMPLE_DIR is not set: no 12 MP photo to prepare"
-          : null, () async {
-    final bytes = File("$dir/photo12mp.jpg").readAsBytesSync();
-    final header = readImageHeader(bytes)!;
-    final watch = Stopwatch()..start();
-    final prepared = await preparer().prepare(bytes);
-    watch.stop();
-    final thumbnail = prepared!.thumbnail!;
-    // ignore: avoid_print
-    print("photo12mp.jpg: ${bytes.length} bytes, ${header.width} x "
-        "${header.height}; prepared in ${watch.elapsedMilliseconds} ms: "
-        "${prepared.width} x ${prepared.height}, thumbnail "
-        "${thumbnail.mimeType} ${thumbnail.width} x ${thumbnail.height}, "
-        "${thumbnail.bytes.length} bytes, blurhash ${prepared.blurhash}");
-    expect(thumbnail.mimeType, "image/jpeg");
-    expect(thumbnail.bytes.length, lessThanOrEqualTo(250 * 1000));
-    expect(max(thumbnail.width, thumbnail.height), 800);
-    expect((prepared.width, prepared.height), (header.width, header.height));
-    expect(prepared.blurhash, isNotNull);
-    final evidence = Platform.environment["T22_EVIDENCE_DIR"];
-    if (evidence != null) {
-      File("$evidence/photo12mp-thumbnail.jpg")
-          .writeAsBytesSync(thumbnail.bytes);
     }
   });
 }

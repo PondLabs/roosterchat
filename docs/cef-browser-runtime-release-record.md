@@ -61,9 +61,7 @@ below is mandatory:
   record the per-package qualifiers verify.
 - `packages`: one entry per atomic artifact with `artifact`, `version`,
   `status: pass`, and a real `artifact_sha256`. Each entry is backed by its
-  qualifier report: `tools/qualify_windows_artifact.py` (Windows),
-  the Dart `linux_artifact_qualification.dart` / Rust
-  `browser_linux_artifacts` fixtures (native Debian/Ubuntu/portable), and
+  qualifier report: `tools/qualify_windows_artifact.py` (Windows) and
   `tools/qualify_flatpak_artifact.py` (Flatpak).
 - `matrix`: the embedded `tools/qualify_release_candidate.py` report
   (`cells`, `faults`, `perf`, `manual`, `forbidden`). The release record

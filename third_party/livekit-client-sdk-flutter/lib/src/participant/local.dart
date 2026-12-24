@@ -864,7 +864,13 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
           final CameraCaptureOptions captureOptions =
               cameraCaptureOptions ?? room.roomOptions.defaultCameraCaptureOptions;
           final track = await LocalVideoTrack.createCameraTrack(captureOptions);
-          return await _publishVideoTrack(track);
+          // ROOSTER: as the microphone below, or the camera's light stays on.
+          try {
+            return await _publishVideoTrack(track);
+          } catch (_) {
+            await track.stop();
+            rethrow;
+          }
         } else if (source == TrackSource.microphone) {
           final AudioCaptureOptions captureOptions = audioCaptureOptions ?? room.roomOptions.defaultAudioCaptureOptions;
           final track = await LocalAudioTrack.create(captureOptions);

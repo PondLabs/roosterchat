@@ -59,7 +59,7 @@ class _WebSoundboardBroadcast implements SoundboardBroadcast {
   Future<void> _play(String instanceId, String soundId) async {
     final sound = resolveSound(soundId);
     if (sound == null) return;
-    await (_starting ??= _start());
+    await _started();
     final ctx = _ctx, destination = _destination;
     if (ctx == null || destination == null) return;
     if (ctx.state == 'suspended') await ctx.resume().toDart;
@@ -98,6 +98,15 @@ class _WebSoundboardBroadcast implements SoundboardBroadcast {
     } catch (_) {}
   }
 
+  /// Opens the track, once; one that fails is taken down and forgotten, so
+  /// the next press tries again (as in soundboard_broadcast_native.dart).
+  Future<void> _started() =>
+      _starting ??= _start().catchError((Object e) async {
+        await _tearDown();
+        if (!_shutDown) _starting = null;
+        throw e;
+      });
+
   Future<void> _start() async {
     final participant = room.localParticipant;
     if (participant == null) throw StateError('Not connected to the call');
@@ -132,7 +141,17 @@ class _WebSoundboardBroadcast implements SoundboardBroadcast {
     }
     _playing.clear();
 
+    await _tearDown();
+    try {
+      await _ctx?.close().toDart;
+    } catch (_) {}
+    _ctx = null;
+  }
+
+  Future<void> _tearDown() async {
     final lkTrack = _lkTrack;
+    _lkTrack = null;
+    _destination = null;
     final participant = room.localParticipant;
     if (lkTrack != null && participant != null) {
       for (final publication in participant.trackPublications.values
@@ -148,9 +167,5 @@ class _WebSoundboardBroadcast implements SoundboardBroadcast {
     try {
       await lkTrack?.stop();
     } catch (_) {}
-    try {
-      await _ctx?.close().toDart;
-    } catch (_) {}
-    _ctx = null;
   }
 }

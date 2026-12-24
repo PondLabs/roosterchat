@@ -5,13 +5,8 @@ The page never receives a native clipboard handle, a real filesystem path, or
 a directory enumeration. Every pending request cancels terminally on
 navigation, close, host loss, timeout, denial, or unavailable UI.
 
-The pure policy lives in two mirrored implementations:
-
-- Dart: `rooster/lib/browser_runtime/file_access.dart`
-- Rust: `rust/rust/src/browser_file_access.rs`
-
 The Windows `cef_host` (`rooster/windows/cef_host/cef_host.cpp`) and the Linux
-`cef_host` (`rust/rust/src/cef_host.rs` via `HostCore`) enforce the same
+`cef_host` (`rust/rust/src/cef_host.rs` via `HostCore`) enforce the
 policy at their CEF callbacks. Wire vocabulary is shared: `download_request`,
 `clipboard_request`, and `upload_request` events with matching `download`,
 `clipboard`, and `upload` commands.

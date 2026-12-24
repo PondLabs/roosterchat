@@ -1969,7 +1969,9 @@ class Room {
     if (onHistoryReceived != null) onHistoryReceived();
 
     Future<void> loadFn() async {
-      if (!((resp.chunk.isNotEmpty) && resp.end != null)) return;
+      // ROOSTER: the last page of the history comes without an `end`. Its
+      // events were thrown away, and the room's oldest messages never showed.
+      if (resp.chunk.isEmpty) return;
 
       await client.handleSync(
         SyncUpdate(

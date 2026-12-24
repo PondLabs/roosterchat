@@ -28,6 +28,13 @@ class ClientConnectionStatusUpdate {
   ClientConnectionStatusUpdate(this.status);
 }
 
+/// An account whose session can end without us: the server signs the device
+/// out.
+abstract interface class EndableSession {
+  /// The session the account was signed in with is over.
+  Stream<void> get onSessionEnded;
+}
+
 enum ClientConnectionStatus { unknown, connected, connecting, disconnected }
 
 enum RoomType {

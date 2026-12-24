@@ -22,7 +22,7 @@ dependencies:
   flame: ^1.38.2
   ffi: ^2.1.0
   flutter_background_service: ^5.0.5
-  flutter_blurhash: ^0.8.2
+  flutter_blurhash: ^0.9.1
   flutter_markdown: ^0.6.9+1
   flutter_staggered_grid_view: ^0.7.0
   flutter_svg: ^2.0.7
@@ -36,7 +36,7 @@ dependencies:
   media_kit: ^1.2.6 # Primary package.
   media_kit_libs_video: ^1.0.7 # Native video dependencies.
   media_kit_video: ^2.0.1 # For video rendering.
-  mime: ^1.0.4
+  mime: ^2.1.0
   pasteboard: ^0.2.0
   path: ^1.8.2
   path_provider: ^2.0.13
@@ -100,9 +100,9 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.23
   fuzzy: ^0.5.1
   drift: ^2.28.1
-  archive: ^3.6.1
+  archive: ^4.0.7
   exif: ^3.3.0
-  image: ^4.2.0
+  image: ^4.14.0
   livekit_client: 2.7.0
   flutter_webrtc: 1.4.0
   file_picker: ^10.2.0
@@ -110,10 +110,11 @@ dependencies:
   receive_intent:
     git:
       url: https://github.com/daadu/receive_intent
-      ref: master
+      # master needs a newer Dart than ours, which stops every upgrade.
+      ref: 12cb1ef04311ffd7a4ba0f651105a2364c6b2afb
   flutter_shortcuts_new: ^2.0.0
-  flutter_vodozemac: ^0.5.0
-  vodozemac: ^0.5.0
+  flutter_vodozemac: ^0.10.0
+  vodozemac: ^0.10.0
   intl_translation: ^0.20.1
 
 
@@ -145,11 +146,11 @@ dependencies:
     path: ../rust/rust_builder
   browser_surface:
     path: ../browser_surface
-  flutter_rust_bridge: 2.11.1
+  flutter_rust_bridge: 2.13.0
   flutter_inappwebview: ^6.1.5
   network_info_plus: ^7.0.0
   pretty_qr_code: ^3.6.0
-  basic_utils: ^5.7.0
+  basic_utils: ^5.8.2
   
   launcher_entry:
     git: https://github.com/commetchat/launcher_entry.git
@@ -204,9 +205,8 @@ dependency_overrides:
   tray_manager:
     path: ../third_party/tray_manager
 
-  # Windows on Arm (the windows-arm64 release): the package's own cargokit
-  # knows no aarch64-pc-windows-msvc target, so its Rust half would not
-  # build. The copy adds the one line upstream cargokit has.
+  # The encryption library, with its crates' known vulnerabilities updated
+  # away (third_party/README.md).
   flutter_vodozemac:
     path: ../third_party/flutter_vodozemac
 

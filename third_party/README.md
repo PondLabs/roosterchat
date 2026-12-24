@@ -11,7 +11,7 @@ back to their origin; we change them here.
 | `flutter_web_auth_2` | https://github.com/ThexXTURBOXx/flutter_web_auth_2 (tag `v4.1.0`) | `4.1.0` (2026) + cutover: `desktop_webview_window` dependency and `lib/src/webview.dart` deleted, `linows.dart` always uses the external-browser loopback server |
 | `flutter_inappwebview_windows_stub` | purpose-built cutover stub (no upstream) | `0.0.0-cutover.1`: keeps the `flutter_inappwebview_windows` plugin name with a no-op native registration; links no WebView2 |
 | `deep_filter` | https://github.com/Rikorose/DeepFilterNet (`libDF/`, `models/DeepFilterNet3_onnx.tar.gz`, MIT or Apache-2.0) | `d375b2d8309e0935d165700c91da9de862a99c31` (2024-10-17), trimmed to the real-time inference |
-| `flutter_vodozemac` | https://pub.dev/packages/flutter_vodozemac | `0.5.0` (2026-10) + the `windows-arm64` cargokit target |
+| `flutter_vodozemac` | https://pub.dev/packages/flutter_vodozemac | `0.10.0` (2026-12) with `rust/Cargo.lock` updated |
 | `media_kit_libs_windows_video` | https://pub.dev/packages/media_kit_libs_windows_video | `1.0.11` (2026-10) + arm64 libmpv and ANGLE |
 | `flutter_angle` | https://github.com/gabriel-s-flores/flutter_angle (branch `fix/flutter-3-41-linux`, path `flutter_angle`, MIT), the 0.4.2 package with its Linux plugin built against Flutter 3.41 | `4fc2937a26e76e9e60b8835f684ffba2f03148a7` (2026-11) + a Linux GL surface Flutter can see, and the CMake version Android build machines have |
 | `three_js_angle_renderer` | https://pub.dev/packages/three_js_angle_renderer (MIT) | `0.0.1` (2026-11) + the tone-mapping program check |
@@ -154,15 +154,21 @@ allocations and by-value copies in C++ FFT/band calculation, throttles desktop
 visualizer FFT & `EventChannel` emissions from 100 Hz (10 ms) to 10 Hz (100 ms),
 and caches the Web `JSFloat32Array` & `toDart` view at 100 ms instead of calling
 `toDart` 2,049 times every 32 ms.
+Stability pass of 2026-12-24 (`// ROOSTER`): a visualizer sink is taken off its
+track before it goes and is found by its own id, so hanging up no longer leaves
+the audio thread calling freed memory (`windows/livekit_plugin.cpp`,
+`linux/livekit_plugin.cpp`); a stop while a start is on its way is kept
+(`lib/src/track/audio_visualizer_native.dart`); and a camera whose publish
+fails is stopped (`lib/src/participant/local.dart`).
 
 `deep_filter` is libDF, DeepFilterNet's Rust library, which the voice DSP
 (`rust/audio_dsp/src/dfn.rs`) suppresses noise with; crates.io only has an
 old version without the inference. Only `src/lib.rs`, `src/tract.rs`, the
 DeepFilterNet3 model and the licences were copied, and the manifest keeps
 just what the inference needs. `// ROOSTER` changes: the dataset, transforms,
-C API, wasm-bindgen and CLI modules dropped; tract 0.21.13 instead of
-0.21.4, for its wasm SIMD kernels (a symbol table rename in three places)
-and its own ndarray, re-exported as `df::tract::ndarray`; `DEFAULT_MODEL`,
+C API, wasm-bindgen and CLI modules dropped; tract 0.22.7 instead of
+0.21.4, whose crates have known vulnerabilities (a symbol table rename in
+three places), and its own ndarray, re-exported as `df::tract::ndarray`; `DEFAULT_MODEL`,
 the model's bytes, so a load error is not a panic; the model's path; and on
 wasm a getrandom backend that refuses, since tract-onnx's random operators
 pull getrandom in and the worker instantiates the wasm without imports.
@@ -179,7 +185,10 @@ with the same id. A third comes from libwebrtc underneath: its audio device
 module keeps the microphone as a position in the device list and looks it
 up again whenever recording starts, which it does on every unmute. The
 `// ROOSTER` change in `common/cpp` (`ReselectRecordingDevice`) selects the
-microphone again by id before a local audio track is enabled.
+microphone again by id before a local audio track is enabled. A fourth:
+`GetDisplayMedia` started the system audio before it looked for the window, so
+a window closed in the meantime left the loopback running with nothing to stop
+it; the window is found first now (`flutter_screen_capture.cc`).
 The iOS and macOS podspecs pin `WebRTC-SDK` to `150.7871.01`, the version the
 vendored `flutter-webrtc` pins (upstream livekit_client made the same move in
 2.13.0). CocoaPods installs a single copy of the pod, so if the two pins
@@ -193,12 +202,18 @@ runs without a tray icon, instead of the build failing (the Flatpak runtime
 has no appindicator). Marked in `linux/CMakeLists.txt` and
 `linux/tray_manager_plugin.cc`.
 
-`flutter_vodozemac` builds vodozemac's Rust bindings with its own copy of
-cargokit, which (like ours in `rust/rust_builder/cargokit`, patched the same
-way) listed no `aarch64-pc-windows-msvc` target: a Windows arm64 build had
-no E2EE library. The `// ROOSTER` change in
-`cargokit/build_tool/lib/src/target.dart` adds the `windows-arm64` entry
-upstream cargokit has.
+`flutter_vodozemac` builds vodozemac's Rust bindings, the encryption library.
+It is vendored for its `rust/Cargo.lock`: 0.10.0 ships one with crates that
+have known vulnerabilities, and cargokit builds with the lock it finds. Ours
+is that lock after a `cargo update`; run `cargo audit` in `rust/` from time to
+time. `Package.swift` was dropped from `ios/` and `macos/`, since it downloads
+a prebuilt library made with upstream's lock; CocoaPods builds from source.
+`rooster/scripts/prepare-web.sh` builds the web's copy from the same folder.
+(0.5.0 was here for a missing `windows-arm64` target, which 0.10.0 has.)
+Upgrading it means upgrading together: `vodozemac` and `flutter_vodozemac` in
+`rooster/pubspec.yaml`, `flutter_rust_bridge` there, in `rust/rust/Cargo.toml`
+and in `prepare-web.sh` (all one version, then
+`flutter_rust_bridge_codegen generate` from `rooster/`).
 
 `media_kit_libs_windows_video` fetches libmpv and ANGLE at configure time,
 upstream for x64 only; an arm64 process cannot load them (no video, no
@@ -789,6 +804,13 @@ Changes since the copy:
   list bug, cached `Room.spaceChildren`, lazy receipt event-id lookup,
   microtask-coalesced `updateInboundGroupSessionIndexes`, zero-JSON
   `SyncTransportContinuity.clone()`/`sameAs()`, and O(U+D+C) IndexedDB queries.
+- Stability pass of 2026-12-24: an account whose load fails keeps what is
+  stored of it (`Client.init`; the SDK erased it), a failed page of messages
+  does not stop the next request, the last page of a room's history is no
+  longer thrown away (`Room.requestHistory`: it comes without an `end`), a gap
+  in the sync tells the timeline's owner of every message it drops and keeps
+  the unsent ones (`Timeline._removeEventsNotInThisSync`), and thread
+  notifications count as unread (`Client._hasUnreadToAnnounce`).
 
 `matrix-dart-sdk-drift-db` is vendored from commit
 `95f8198557b73000d72642875a6d1c429b816c0b` so Rooster can optimize the native

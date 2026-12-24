@@ -173,114 +173,6 @@ void main() {
     await surface.dispose();
   });
 
-  test(
-      'Matrix adapter behavior works against the local fixture through the embedded surface',
-      () async {
-    final runtime = _RecordingRuntime();
-    final surface = EmbeddedBrowserSurface(
-      runtime: runtime,
-      spec: _embeddedSpec(),
-    );
-    final id = await surface.open();
-    await _flush();
-
-    // Profile binding: the surface profile key is the stable account record.
-    expect(surface.spec.profileKey, ProfileKey('account-a'));
-
-    // Navigation: in-policy fixture navigation is accepted.
-    await surface._sendForTest(
-      runtime,
-      id,
-      (sequence) => SurfaceCommand.navigate(
-        sequence: sequence,
-        profileKey: surface.spec.profileKey,
-        navigation: NavigationRequest(url: 'https://widget.test/room'),
-      ),
-    );
-
-    // Script bridge: Matrix messages travel as generic script envelopes.
-    await runtime.command(
-      id,
-      ScriptCommand(
-        sequence: 100,
-        profileKey: surface.spec.profileKey,
-        envelope: ScriptEnvelope(
-          source: ScriptSource.app,
-          origin: 'rooster://widget',
-          channel: 'chat.commet.matrix_widget',
-          requestId: 'bridge-1',
-          value: {
-            'operation': 'dispatch_script_message',
-            'storage_key': 'chat.commet.toWidget:1',
-            'payload': '_payload\n',
-          },
-        ),
-      ),
-    );
-
-    // Downloads, clipboard, uploads, and media decisions are mediated
-    // commands: the fake accepts them and the real host turns them into
-    // request events for explicit app decisions.
-    await runtime.command(
-      id,
-      DownloadCommand(
-        sequence: 101,
-        profileKey: surface.spec.profileKey,
-        requestId: 'download-1',
-        decision: const DenyDownload(),
-      ),
-    );
-    await runtime.command(
-      id,
-      ClipboardCommand(
-        sequence: 102,
-        profileKey: surface.spec.profileKey,
-        requestId: 'clipboard-1',
-        decision: ClipboardDecision.deny,
-      ),
-    );
-    await runtime.command(
-      id,
-      UploadCommand(
-        sequence: 103,
-        profileKey: surface.spec.profileKey,
-        requestId: 'upload-1',
-        decision: const DenyUpload(),
-      ),
-    );
-    await runtime.command(
-      id,
-      PermissionCommand(
-        sequence: 104,
-        profileKey: surface.spec.profileKey,
-        requestId: 'media-1',
-        decision: PermissionDecision.deny,
-      ),
-    );
-
-    // Cross-account isolation: a mismatched profile key is rejected.
-    await expectLater(
-      runtime.command(
-        id,
-        FocusCommand(
-          sequence: 105,
-          profileKey: ProfileKey('account-b'),
-          focused: true,
-        ),
-      ),
-      throwsA(
-        isA<BrowserRuntimeException>().having(
-          (error) => error.code,
-          'code',
-          BrowserRuntimeErrorCode.profileMismatch,
-        ),
-      ),
-    );
-
-    await surface.close();
-    await surface.dispose();
-  });
-
   test('pointer, keyboard, wheel, focus, IME, resize, DPI, and close work',
       () async {
     final runtime = _RecordingRuntime();
@@ -362,52 +254,6 @@ void main() {
       ),
     );
     await surface.dispose();
-  });
-
-  test('forced software rendering satisfies the same contract', () async {
-    // The software flag lives on the host starter; the embedded surface
-    // contract is identical either way.  Both paths present the same frame
-    // ring, input, resize, focus, and close behavior.
-    final defaultRuntime = _RecordingRuntime();
-    final softwareRuntime = _RecordingRuntime();
-    final defaultSurface = EmbeddedBrowserSurface(
-      runtime: defaultRuntime,
-      spec: _embeddedSpec(),
-    );
-    final softwareSurface = EmbeddedBrowserSurface(
-      runtime: softwareRuntime,
-      spec: _embeddedSpec(),
-    );
-    final defaultId = await defaultSurface.open();
-    final softwareId = await softwareSurface.open();
-    await _flush();
-
-    for (final entry in [
-      (defaultRuntime, defaultId),
-      (softwareRuntime, softwareId)
-    ]) {
-      entry.$1.publishFrame(entry.$2, _frame(1));
-    }
-    await _flush();
-
-    expect(defaultSurface.latestFrame!.sequence, 1);
-    expect(softwareSurface.latestFrame!.sequence, 1);
-
-    // The Dart seam exposes the production host flag; the static contract
-    // test proves the host honors --cef-software-rendering with the same
-    // CPU OnPaint path and no engine fallback.
-    final softwareHost = WindowsBrowserRuntime(forceSoftwareRendering: true);
-    expect(softwareHost.forceSoftwareRendering, isTrue);
-    await softwareHost.dispose();
-
-    final defaultHost = WindowsBrowserRuntime();
-    expect(defaultHost.forceSoftwareRendering, isFalse);
-    await defaultHost.dispose();
-
-    await defaultSurface.close();
-    await softwareSurface.close();
-    await defaultSurface.dispose();
-    await softwareSurface.dispose();
   });
 
   test(
@@ -734,14 +580,4 @@ void main() {
     },
     skip: !BrowserSurfaceTexture.isSupported,
   );
-}
-
-extension on EmbeddedBrowserSurface {
-  Future<void> _sendForTest(
-    BrowserRuntime runtime,
-    SurfaceId id,
-    SurfaceCommand Function(int sequence) build,
-  ) {
-    return runtime.command(id, build(1));
-  }
 }

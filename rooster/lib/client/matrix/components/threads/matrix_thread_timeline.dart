@@ -55,13 +55,14 @@ class MatrixThreadTimeline implements Timeline {
   String? nextBatch;
   bool finished = false;
 
-  Future? nextChunkRequest;
+  Future<List<TimelineEvent>>? nextChunkRequest;
 
   @override
   bool get canLoadFuture => false;
 
   @override
-  bool get canLoadHistory => nextBatch != null && nextChunkRequest != null;
+  bool get canLoadHistory =>
+      !finished && nextBatch != null && nextChunkRequest == null;
 
   @override
   bool get isLoadingFuture => false;
@@ -197,10 +198,22 @@ class MatrixThreadTimeline implements Timeline {
 
     isLoadingHistory = true;
 
-    nextChunkRequest = getThreadEvents(nextBatch: nextBatch);
-    var nextEvents = await nextChunkRequest;
-
-    nextChunkRequest = null;
+    final request = nextChunkRequest = getThreadEvents(nextBatch: nextBatch);
+    _loadingStatusChangedController.add(null);
+    final List<TimelineEvent> nextEvents;
+    try {
+      nextEvents = await request;
+    } catch (e, s) {
+      // Opening the thread: whoever opens it says so.
+      if (events.isEmpty) rethrow;
+      // Asked again by the next scroll.
+      Log.onError(e, s, content: "Could not load a thread's older messages");
+      return;
+    } finally {
+      nextChunkRequest = null;
+      isLoadingHistory = false;
+      _loadingStatusChangedController.add(null);
+    }
 
     for (var event in nextEvents) {
       events.add(event);
@@ -212,8 +225,6 @@ class MatrixThreadTimeline implements Timeline {
     client
         .getComponent<UrlPreviewComponent>()
         ?.warmUpPreviews(this, nextEvents);
-
-    isLoadingHistory = false;
   }
 
   @override

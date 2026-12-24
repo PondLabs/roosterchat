@@ -257,6 +257,8 @@ class MatrixLivekitVoipStream implements VoipStream {
   }
 
   void onStreamUpdatedEvent() {
+    // A check still under way when the stream was closed ends here.
+    if (_onChanged.isClosed) return;
     _onChanged.add(());
   }
 

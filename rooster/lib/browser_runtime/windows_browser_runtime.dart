@@ -7,7 +7,6 @@ import 'package:dart_ipc/dart_ipc.dart' as ipc;
 import 'package:path/path.dart' as path;
 
 import 'browser_runtime.dart';
-import 'linux_artifact_qualification.dart';
 import 'runtime_lifecycle.dart';
 
 typedef BrowserHostConnector = Future<Socket> Function(String endpoint);
@@ -33,6 +32,21 @@ bool isBundledBrowserRuntimeAvailable() {
   }
   return false;
 }
+
+/// Whether CEF's sandbox can start on this system, from the AppArmor
+/// unprivileged user namespace restriction ([userNamespaceRestriction], the
+/// sysctl's contents, or null where the kernel has none) and the mode bits of
+/// the bundled `chrome-sandbox` helper.
+///
+/// `cef_host` runs the real probe at launch. This only recognises the common
+/// case where it would fail, Ubuntu 24.04's default restriction with no
+/// setuid helper installed, so callers can keep their non-CEF path instead of
+/// offering a surface that cannot open.
+bool linuxCefSandboxUsable({
+  required String? userNamespaceRestriction,
+  required int helperMode,
+}) =>
+    userNamespaceRestriction?.trim() != '1' || helperMode & 0x800 != 0;
 
 bool _linuxSandboxUsable(String cefRoot) {
   try {

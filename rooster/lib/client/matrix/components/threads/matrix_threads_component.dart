@@ -37,8 +37,10 @@ class MatrixThreadsComponent implements ThreadsComponent<MatrixClient> {
       return true;
     }
 
-    if (relation.containsKey("m.in_reply_to")) {
-      var replyingEventID = relation["m.in_reply_to"]["event_id"];
+    final replyingEventID = relation
+        .tryGetMap<String, Object?>("m.in_reply_to")
+        ?.tryGet<String>("event_id");
+    if (replyingEventID != null) {
       var replyingEvent = timeline.tryGetEvent(replyingEventID);
       if (replyingEvent != null) {
         return isEventInResponseToThread(replyingEvent, timeline);

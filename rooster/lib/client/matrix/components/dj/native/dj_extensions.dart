@@ -240,7 +240,8 @@ class DjExtensions implements DjSources {
   static DjSourcePackage openBytes(Uint8List bytes, {String? from}) {
     final Archive archive;
     try {
-      archive = ZipDecoder().decodeBytes(bytes);
+      archive =
+          ZipDecoder().decodeBytes(bytes, verify: true, throwOnError: true);
     } catch (_) {
       throw DjExtensionException(_Errors.errorDjExtensionNotZip);
     }
@@ -406,7 +407,7 @@ class DjExtensions implements DjSources {
       final unpacked = Directory('${program.path}.unpack');
       if (await unpacked.exists()) await unpacked.delete(recursive: true);
       try {
-        await extractFileToDisk(download.path, unpacked.path);
+        await extractFileToDisk(download.path, unpacked.path, verify: true);
         final inside = File(p.joinAll(
             [unpacked.path, ...file.unzip!.replaceAll('\\', '/').split('/')]));
         if (!p.isWithin(unpacked.path, inside.path) || !await inside.exists()) {

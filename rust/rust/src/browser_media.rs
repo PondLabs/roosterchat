@@ -18,14 +18,12 @@
 //!   page content.
 //!
 //! The Windows host reimplements this exact table in C++ next to its CEF
-//! permission callbacks; the Linux host uses this module directly.  The Dart
-//! `media_permission.dart` library mirrors the same vocabulary for fixtures
-//! and adapter tests.
+//! permission callbacks; the Linux host uses this module directly.
 
 use std::collections::BTreeMap;
 
 use crate::browser_runtime::{
-    FailureKind, PermissionDecision, PrivacyMode, ProfileKey, RuntimeError, SurfaceFailure,
+    FailureKind, PermissionDecision, ProfileKey, RuntimeError, SurfaceFailure,
     SurfaceId,
 };
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
+import 'package:rooster/debug/log.dart';
 import 'package:rooster/client/client.dart';
 import 'package:rooster/client/components/component_registry.dart';
 import 'package:rooster/client/components/space_component.dart';
@@ -337,6 +338,16 @@ class MatrixSpace extends Space {
   }
 
   void updateRoomsList() {
+    // What an admin took out of the space: it kept counting in the space's
+    // badge, and Home kept leaving it out as one of the space's.
+    final children = {
+      for (final child in _matrixRoom.spaceChildren) child.roomId
+    };
+    subspaces.removeWhere((e) => !children.contains(e.identifier));
+    _roomIds.removeWhere((id) => !children.contains(id));
+    _rooms.removeWhere((e) => !children.contains(e.identifier));
+    _previews.removeWhere((p) => !children.contains(p.roomId));
+
     for (var child in _matrixRoom.spaceChildren) {
       var space = client.getSpace(child.roomId!);
 
@@ -523,8 +534,9 @@ class MatrixSpace extends Space {
       if (thisRoom.timeline?.events
               ?.any((i) => i.type == matrix.EventTypes.SpaceChild) ==
           true) {
-        print("A child of this space has been modified!");
-        loadExtra();
+        loadExtra().catchError((Object e, StackTrace s) {
+          Log.onError(e, s, content: "Could not list a space's rooms");
+        });
       }
     }
 

@@ -37,20 +37,34 @@ final class MultiDatabaseServer {
         return;
       }
 
-      final isolate = _activeIsolates.putIfAbsent(
-        name,
-        () {
-          return DriftIsolate.inCurrent(
-              // Auto-detect serialization per client: same isolate group uses
-              // zero-copy transfer; cross-engine Android background isolates
-              // negotiate serialization automatically.
-              () => setupNativeDatabase(File(name), readOnly: readOnly));
-        },
-      );
-
-      port.send(isolate.connectPort);
+      try {
+        final isolate = _activeIsolates.putIfAbsent(
+          name,
+          () {
+            return DriftIsolate.inCurrent(
+                // Auto-detect serialization per client: same isolate group uses
+                // zero-copy transfer; cross-engine Android background isolates
+                // negotiate serialization automatically.
+                () => setupNativeDatabase(File(name), readOnly: readOnly));
+          },
+        );
+        port.send(isolate.connectPort);
+      } catch (e) {
+        // Said to whoever asked. Uncaught, it ended this isolate, and every
+        // account waited for its database for ever, the app never opening.
+        port.send("Could not open the database: $e");
+      }
     });
   }
+}
+
+/// A database that cannot be opened: no permission, not a database.
+class DatabaseOpenException implements Exception {
+  DatabaseOpenException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 class DatabaseIsolate {
@@ -85,7 +99,8 @@ class DatabaseIsolate {
 
     connectToServer!.send([databaseName, response.sendPort, readOnly]);
 
-    final connectPort = await response.first as SendPort;
-    return DriftIsolate.fromConnectPort(connectPort).connect();
+    final answer = await response.first;
+    if (answer is! SendPort) throw DatabaseOpenException("$answer");
+    return DriftIsolate.fromConnectPort(answer).connect();
   }
 }
